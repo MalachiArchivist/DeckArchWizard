@@ -1,0 +1,824 @@
+"""DeckArchWizard desktop workspace."""
+from copy import deepcopy
+from pathlib import Path
+from math import sin
+from time import monotonic
+
+from PySide6.QtCore import QPointF, QSignalBlocker, Qt, QTimer
+from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout,
+    QHBoxLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem, QMainWindow,
+    QMessageBox, QPushButton, QSlider, QSplitter, QToolBar, QVBoxLayout, QWidget)
+
+from . import foil, model
+from .canvas import Canvas
+from .dialogs import external_ids, form, image_choices, typed_value
+from .printing import PAPER_SIZES, print_pdf
+from .render import card_rect, export_png, import_image, transform, rect
+from .starters import starters
+
+PROJECT_FILTER = "DeckArchWizard Project (*.deckarch)"
+
+
+class Editor(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.data = model.project(starters())
+        self.saved = deepcopy(self.data)
+        self.path = None
+        self.undo_states = []
+        self.redo_states = []
+        self.card_id = self.data["cards"][0]["id"]
+        self.selection = None
+        self.side = "front"
+        self.template_mode = False
+        self.preview = False
+        self.grid = False
+        self.snap = False
+        self.resize(1290, 850)
+        self.canvas = Canvas(self)
+        self.foil_timer = QTimer(self, interval=40)
+        self.foil_timer.timeout.connect(self.canvas.update)
+        self.make_toolbar()
+        self.make_workspace()
+        self.refresh()
+
+    @property
+    def card(self):
+        return next((card for card in self.data["cards"] if card["id"] == self.card_id),
+                    self.data["cards"][0])
+
+    @property
+    def definition(self):
+        return next(t for t in self.data["templates"] if t["id"] == self.card["template"])
+
+    @property
+    def items(self):
+        return self.definition[self.side] if self.template_mode else model.layout(
+            self.card, self.definition, self.side)
+
+    @property
+    def selected(self):
+        return next((item for item in self.items if item["id"] == self.selection), None)
+
+    def make_toolbar(self):
+        toolbar = QToolBar("Project")
+        toolbar.setMovable(False)
+        self.addToolBar(toolbar)
+        for name, key, callback in (
+            ("New", "Ctrl+N", self.new), ("Open", "Ctrl+O", self.open),
+            ("Save", "Ctrl+S", self.save), ("Save As", "Ctrl+Shift+S", self.save_as),
+            ("Undo", "Ctrl+Z", self.undo), ("Redo", "Ctrl+Y", self.redo),
+            ("Fit", "Ctrl+0", self.fit), ("Export PNG", "Ctrl+E", self.export),
+            ("Print Cards", "Ctrl+P", self.print_cards),
+        ):
+            action = QAction(name, self)
+            action.setShortcut(QKeySequence(key))
+            action.triggered.connect(callback)
+            toolbar.addAction(action)
+            if name == "Undo":
+                self.undo_action = action
+            if name == "Redo":
+                self.redo_action = action
+        self.zoom_picker = QComboBox()
+        for label, scale in (("Fit to view", 1), ("Fit × ⅓", 0.33), ("Fit × ½", 0.5),
+                             ("Fit × 1.5", 1.5), ("Fit × 2", 2), ("Fit × 3", 3)):
+            self.zoom_picker.addItem(label, scale)
+        self.zoom_picker.currentIndexChanged.connect(self.zoom_changed)
+        toolbar.addWidget(self.zoom_picker)
+        for key, callback in (("Delete", self.remove), ("Ctrl+D", self.duplicate)):
+            action = QAction(self)
+            action.setShortcut(QKeySequence(key))
+            action.triggered.connect(callback)
+            self.addAction(action)
+
+    def make_workspace(self):
+        splitter = QSplitter()
+        self.setCentralWidget(splitter)
+        left = QWidget()
+        left.setMinimumWidth(230)
+        left.setMaximumWidth(320)
+        left_box = QVBoxLayout(left)
+        left_box.setContentsMargins(16, 16, 16, 16)
+        self.heading(left_box, "Collection")
+        self.card_picker = QComboBox()
+        self.card_picker.currentIndexChanged.connect(self.change_card)
+        left_box.addWidget(self.card_picker)
+        self.button(left_box, "Add Card", self.add_card)
+        self.button(left_box, "Card Details", self.card_details)
+        self.button(left_box, "Collection & Format", self.collection_details)
+        self.heading(left_box, "Template")
+        self.template_picker = QComboBox()
+        self.template_picker.activated.connect(self.apply_template)
+        left_box.addWidget(self.template_picker)
+        self.button(left_box, "Save Layout as Template", self.save_template)
+        self.edit_template = QCheckBox("Edit shared template")
+        self.edit_template.toggled.connect(self.set_template_mode)
+        left_box.addWidget(self.edit_template)
+        self.heading(left_box, "Surface & Style")
+        self.side_picker = QComboBox()
+        self.side_picker.addItems(["Front", "Back"])
+        self.side_picker.currentTextChanged.connect(self.change_surface)
+        left_box.addWidget(self.side_picker)
+        self.style_picker = QComboBox()
+        self.style_picker.activated.connect(self.apply_style)
+        left_box.addWidget(self.style_picker)
+        self.heading(left_box, "Elements & Fields")
+        self.kind_picker = QComboBox()
+        self.kind_picker.addItems(model.KINDS)
+        left_box.addWidget(self.kind_picker)
+        self.button(left_box, "Add Element", self.add_element)
+        self.button(left_box, "Edit Fields", self.edit_fields)
+        self.button(left_box, "Edit Card Values", self.edit_values)
+        self.button(left_box, "Import Image", self.add_image)
+        left_box.addStretch()
+        splitter.addWidget(left)
+
+        center = QWidget()
+        center_box = QVBoxLayout(center)
+        controls = QHBoxLayout()
+        for label, key in (("Grid & safe zone", "grid"), ("Snap to grid", "snap"),
+                           ("Preview", "preview")):
+            check = QCheckBox(label)
+            check.toggled.connect(lambda enabled, key=key: self.canvas_option(key, enabled))
+            controls.addWidget(check)
+        controls.addStretch()
+        controls.addWidget(QLabel("Middle-drag to pan"))
+        center_box.addLayout(controls)
+        foil_row = QHBoxLayout()
+        foil_row.addWidget(QLabel("Foil tilt"))
+        self.foil_tilt = QSlider(Qt.Orientation.Horizontal)
+        self.foil_tilt.setRange(-100, 100)
+        self.foil_tilt.setValue(0)
+        self.foil_tilt.setFixedWidth(160)
+        self.foil_tilt.setAccessibleName("Foil tilt")
+        self.foil_tilt.valueChanged.connect(lambda _: self.canvas.update())
+        foil_row.addWidget(self.foil_tilt)
+        self.animate_foil = QCheckBox("Animate")
+        self.animate_foil.toggled.connect(self.toggle_foil_animation)
+        foil_row.addWidget(self.animate_foil)
+        foil_row.addStretch()
+        center_box.addLayout(foil_row)
+        center_box.addWidget(self.canvas, 1)
+        splitter.addWidget(center)
+        splitter.setCollapsible(1, False)
+        splitter.setStretchFactor(1, 1)
+
+        right = QWidget()
+        right.setMinimumWidth(255)
+        right.setMaximumWidth(370)
+        right_box = QVBoxLayout(right)
+        right_box.setContentsMargins(16, 16, 16, 16)
+        self.heading(right_box, "Properties")
+        self.details = QLabel()
+        self.details.setWordWrap(True)
+        right_box.addWidget(self.details)
+        self.edit_button = self.button(right_box, "Edit Selected Element", self.edit_element)
+        self.foil_button = self.button(right_box, "Foil Settings", self.edit_foil)
+        self.alignment = QComboBox()
+        self.alignment.addItems(["Align to card…", "Left", "Horizontal center", "Right",
+                                 "Top", "Vertical center", "Bottom"])
+        self.alignment.activated.connect(self.align)
+        right_box.addWidget(self.alignment)
+        self.heading(right_box, "Layers")
+        self.layers = QListWidget()
+        self.layers.currentItemChanged.connect(self.layer_selected)
+        self.layers.itemDoubleClicked.connect(lambda _: self.edit_element())
+        right_box.addWidget(self.layers, 1)
+        for controls in (
+            (("Raise", lambda: self.move_layer(1)), ("Lower", lambda: self.move_layer(-1))),
+            (("Show / Hide", lambda: self.toggle_layer("visible")),
+             ("Lock / Unlock", lambda: self.toggle_layer("locked"))),
+            (("Duplicate", self.duplicate), ("Delete", self.remove)),
+        ):
+            row = QHBoxLayout()
+            for label, callback in controls:
+                self.button(row, label, callback)
+            right_box.addLayout(row)
+        self.button(right_box, "Check Card", self.check_card)
+        splitter.addWidget(right)
+
+    @staticmethod
+    def heading(layout, label):
+        heading = QLabel(label)
+        heading.setProperty("section", True)
+        layout.addWidget(heading)
+
+    @staticmethod
+    def button(layout, label, callback):
+        button = QPushButton(label)
+        button.clicked.connect(callback)
+        layout.addWidget(button)
+        return button
+
+    def refresh(self):
+        self.card_id = self.card["id"]
+        with QSignalBlocker(self.card_picker):
+            self.card_picker.clear()
+            for card in self.data["cards"]:
+                self.card_picker.addItem(model.card_code(self.data, card), card["id"])
+            self.card_picker.setCurrentIndex(self.card_picker.findData(self.card_id))
+        with QSignalBlocker(self.template_picker):
+            self.template_picker.clear()
+            for definition in self.data["templates"]:
+                self.template_picker.addItem(definition["name"], definition["id"])
+            self.template_picker.setCurrentIndex(self.template_picker.findData(self.definition["id"]))
+        with QSignalBlocker(self.style_picker):
+            self.style_picker.clear()
+            if not self.template_mode:
+                self.style_picker.addItem("Inherit template style", "")
+            for name in model.PRESETS:
+                self.style_picker.addItem(name, name)
+            preset = self.definition["preset"] if self.template_mode else self.card["preset"]
+            self.style_picker.setCurrentIndex(self.style_picker.findData(preset))
+        with QSignalBlocker(self.layers):
+            self.layers.clear()
+            for item in reversed(self.items):
+                indicators = (" [hidden]" if not item["visible"] else "") + (" [locked]" if item["locked"] else "")
+                field = next((field["name"] for field in self.definition["fields"]
+                              if field["id"] == item["binding"]), "")
+                label = item["kind"] + (f" · {field}" if field else "") + indicators
+                if foil.settings(item)["profile"] != "None":
+                    label += " [foil]"
+                row = QListWidgetItem(label)
+                row.setData(Qt.ItemDataRole.UserRole, item["id"])
+                self.layers.addItem(row)
+                if item["id"] == self.selection:
+                    self.layers.setCurrentItem(row)
+        self.update_selection()
+        available = any(item["visible"] and item["opacity"] and
+                        foil.settings(item)["profile"] != "None" for item in self.items)
+        self.foil_tilt.setEnabled(available)
+        self.animate_foil.setEnabled(available)
+        if not available:
+            self.animate_foil.setChecked(False)
+        self.undo_action.setEnabled(bool(self.undo_states))
+        self.redo_action.setEnabled(bool(self.redo_states))
+        dirty = self.data != self.saved
+        name = self.path.name if self.path else "Untitled project"
+        self.setWindowTitle(f'{"* " if dirty else ""}{name} — DeckArchWizard')
+        self.update_status()
+
+    def update_status(self):
+        fmt = self.data["format"]
+        state = "Unsaved changes" if self.data != self.saved else ("Saved" if self.path else "New")
+        scale, _ = self.canvas.coordinates()
+        zoom = scale * 25.4 / fmt["dpi"] * 100
+        self.statusBar().showMessage(f'{self.data["collection"]["name"]}    |    '
+            f'{fmt["width"]:g} × {fmt["height"]:g} in    |    {fmt["dpi"]} DPI    |    '
+            f'{zoom:.0f}% of export pixels    |    {state}')
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.update_status()
+
+    def select(self, identifier):
+        self.selection = identifier
+        with QSignalBlocker(self.layers):
+            self.layers.setCurrentRow(-1)
+            for i in range(self.layers.count()):
+                if self.layers.item(i).data(Qt.ItemDataRole.UserRole) == identifier:
+                    self.layers.setCurrentRow(i)
+                    break
+        self.update_selection()
+
+    def layer_selected(self, current, previous):
+        self.selection = current.data(Qt.ItemDataRole.UserRole) if current else None
+        self.update_selection()
+
+    def update_selection(self):
+        item = self.selected
+        self.edit_button.setEnabled(item is not None and not item["locked"])
+        self.foil_button.setEnabled(item is not None and not item["locked"])
+        self.alignment.setEnabled(item is not None and not item["locked"])
+        self.details.setText(
+            f'{item["kind"]}\nX {item["x"]:.2f}   Y {item["y"]:.2f} mm\n'
+            f'{item["w"]:.2f} × {item["h"]:.2f} mm   ·   {item["rotation"]:g}°'
+            if item else "Select an element on the canvas or in Layers.")
+        self.canvas.update()
+
+    def canvas_option(self, key, enabled):
+        setattr(self, key, enabled)
+        self.canvas.update()
+
+    def toggle_foil_animation(self, enabled):
+        if enabled:
+            self.foil_timer.start()
+        else:
+            self.foil_timer.stop()
+        self.canvas.update()
+
+    @property
+    def preview_tilt(self):
+        return 100 * sin(monotonic() * 1.8) if self.foil_timer.isActive() else self.foil_tilt.value()
+
+    def zoom_changed(self, index):
+        self.canvas.zoom = self.zoom_picker.itemData(index)
+        self.canvas.update()
+        self.update_status()
+
+    def fit(self):
+        self.canvas.pan = QPointF()
+        self.zoom_picker.setCurrentIndex(0)
+        self.canvas.update()
+
+    def record(self, before):
+        if self.data != before:
+            self.undo_states.append(before)
+            self.redo_states.clear()
+        self.refresh()
+
+    def change(self, callback):
+        before = deepcopy(self.data)
+        try:
+            callback()
+            model.validate(self.data)
+        except (ValueError, OSError, OverflowError) as exc:
+            self.data = before
+            self.refresh()
+            self.error(exc)
+            return False
+        self.record(before)
+        return True
+
+    def restore(self, states, destination):
+        if states:
+            destination.append(self.data)
+            self.data = states.pop()
+            self.refresh()
+
+    def undo(self):
+        self.restore(self.undo_states, self.redo_states)
+
+    def redo(self):
+        self.restore(self.redo_states, self.undo_states)
+
+    def replace(self, changed):
+        self.set_items([changed if item["id"] == changed["id"] else item for item in self.items])
+
+    def set_items(self, items):
+        if self.template_mode:
+            self.definition[self.side] = items
+        else:
+            model.set_layout(self.card, self.definition, self.side, items)
+
+    def change_card(self, index):
+        if index >= 0:
+            self.card_id = self.card_picker.itemData(index)
+            self.selection = None
+            self.refresh()
+
+    def change_surface(self, side):
+        self.side = side.lower()
+        self.selection = None
+        self.refresh()
+
+    def set_template_mode(self, enabled):
+        self.template_mode = enabled
+        self.selection = None
+        self.refresh()
+
+    def apply_template(self, index):
+        target = self.template_picker.itemData(index)
+        if target == self.card["template"]:
+            return
+        if self.card["layouts"] and QMessageBox.question(self, "Apply Template",
+               "Replace this card’s layout overrides with the selected template?") != QMessageBox.StandardButton.Yes:
+            self.refresh()
+            return
+        self.selection = None
+
+        def apply():
+            self.card["template"] = target
+            self.card["layouts"] = {}
+
+        self.change(apply)
+
+    def apply_style(self, index):
+        target = self.definition if self.template_mode else self.card
+        preset = self.style_picker.itemData(index)
+        self.change(lambda: target.update(preset=preset))
+
+    def add_card(self):
+        def create():
+            self.card_id = model.add_card(self.data, self.definition["id"])["id"]
+            self.selection = None
+        self.change(create)
+
+    def save_template(self):
+        name, accepted = QInputDialog.getText(self, "Save Layout as Template", "Template name")
+        if not accepted or not name.strip():
+            return
+        definition = deepcopy(self.definition)
+        definition.update(id=model.uid(), name=name.strip(),
+                          preset=(self.definition["preset"] if self.template_mode else
+                                  self.card["preset"] or self.definition["preset"]))
+        for side in model.SURFACES:
+            if not self.template_mode:
+                definition[side] = deepcopy(model.layout(self.card, self.definition, side))
+        self.change(lambda: self.data["templates"].append(definition))
+
+    def add_element(self):
+        kind = self.kind_picker.currentText()
+        bounds = card_rect(self.data)
+        width, height = bounds.width(), bounds.height()
+        if kind == "Background":
+            item = model.element(kind, 0, 0, width, height, thickness=0, radius=0)
+        elif kind in ("Border", "Frame"):
+            item = model.element(kind, width * 0.04, height * 0.04, width * 0.92, height * 0.92)
+        else:
+            item = model.element(kind, width * 0.1, height * 0.1, width * 0.8, height * 0.13,
+                                 text="Text" if kind == "Text" else "")
+        self.insert(item, bottom=kind == "Background")
+
+    def insert(self, item, bottom=False):
+        self.selection = item["id"]
+        items = [item, *self.items] if bottom else [*self.items, item]
+        self.change(lambda: self.set_items(items))
+
+    def duplicate(self):
+        item = self.selected
+        if item:
+            self.insert(dict(item, id=model.uid(), x=item["x"] + 2, y=item["y"] + 2, locked=False))
+
+    def remove(self):
+        item = self.selected
+        if item and not item["locked"]:
+            items = [layer for layer in self.items if layer["id"] != item["id"]]
+            self.selection = None
+            self.change(lambda: self.set_items(items))
+
+    def toggle_layer(self, key):
+        item = self.selected
+        if item:
+            self.change(lambda: self.replace(dict(item, **{key: not item[key]})))
+
+    def move_layer(self, delta):
+        item = self.selected
+        if item and not item["locked"]:
+            items = list(self.items)
+            index = items.index(item)
+            target = index + delta
+            if 0 <= target < len(items):
+                items[index], items[target] = items[target], items[index]
+                self.change(lambda: self.set_items(items))
+
+    def align(self, index):
+        self.alignment.setCurrentIndex(0)
+        item = self.selected
+        if not index or not item or item["locked"]:
+            return
+        bounds = card_rect(self.data)
+        box = transform(item).mapRect(rect(item))
+        dx = (0, -box.left(), bounds.center().x() - box.center().x(),
+              bounds.right() - box.right(), 0, 0, 0)
+        dy = (0, 0, 0, 0, -box.top(), bounds.center().y() - box.center().y(),
+              bounds.bottom() - box.bottom())
+        self.change(lambda: self.replace(dict(item, x=item["x"] + dx[index], y=item["y"] + dy[index])))
+
+    def edit_element(self):
+        item = self.selected
+        if not item or item["locked"]:
+            return
+        is_image = item["kind"] in ("Image", "Icon")
+        binding = {"No binding": ""}
+        for field in self.definition["fields"]:
+            if is_image == (field["kind"] == "image"):
+                binding[f'{field["name"]} [{field["id"][:8]}]'] = field["id"]
+        if item["binding"] and item["binding"] not in binding.values():
+            binding["Current invalid binding"] = item["binding"]
+        specs = [
+            (key, label, item[key], limits) for key, label, limits in (
+                ("x", "X (mm)", (-10000, 10000, 2)), ("y", "Y (mm)", (-10000, 10000, 2)),
+                ("w", "Width (mm)", (0.01, 10000, 2)), ("h", "Height (mm)", (0.01, 10000, 2)),
+                ("rotation", "Rotation (°)", (-360, 360, 2)),
+                ("opacity", "Opacity (%)", (0, 100, 1)),
+                ("thickness", "Stroke width (mm)", (0, 100, 2)),
+                ("radius", "Corner radius (mm)", (0, 100, 2)),
+                ("size", "Text size (mm)", (0.1, 100, 2)),
+                ("fill", "Fill color", None), ("stroke", "Stroke color", None),
+                ("color", "Text color", None), ("gradient", "Gradient end color", None),
+                ("font", "Font family", None), ("italic", "Italic", None),
+            )]
+        specs += [("binding", "Information field", item["binding"], binding),
+                  ("text", "Image" if is_image else "Content", item["text"],
+                   image_choices(self.data) if is_image else "multiline")]
+        changes = form(self, f'{item["kind"]} Properties', specs)
+        if changes is not None:
+            from PySide6.QtGui import QColor
+            if any(changes[k] and not QColor(changes[k]).isValid()
+                   for k in ("fill", "stroke", "color", "gradient")):
+                self.error("Enter a valid color name or hex color.")
+                return
+            self.change(lambda: self.replace(dict(item, **changes)))
+
+    def edit_foil(self):
+        item = self.selected
+        if not item or item["locked"]:
+            return
+        settings = foil.settings(item)
+        template_item = None if self.template_mode else next(
+            (layer for layer in self.definition[self.side] if layer["id"] == item["id"]), None)
+        specifications = [
+            ("profile", "Finish", settings["profile"], {name: name for name in foil.PROFILES}),
+            ("intensity", "Intensity (%)", round(settings["intensity"]), (0, 100, 0)),
+            ("reflectivity", "Reflectivity (%)", round(settings["reflectivity"]), (0, 100, 0)),
+            ("direction", "Direction (°)", round(settings["direction"]), (0, 360, 0)),
+            ("spectrum", "Spectrum", settings["spectrum"], {name: name for name in foil.SPECTRA}),
+            ("pattern", "Pattern", settings["pattern"], {name: name for name in foil.PATTERNS}),
+        ]
+        if template_item is not None:
+            specifications.append(("inherit", "Use shared template foil", False, None))
+        result = form(self, "Foil Settings", specifications)
+        if result is None:
+            return
+        updated = dict(item)
+        if result.pop("inherit", False):
+            updated.pop("foil", None)
+            if "foil" in template_item:
+                updated["foil"] = template_item["foil"]
+        else:
+            updated["foil"] = dict(item.get("foil", {}), **result)
+        self.change(lambda: self.replace(updated))
+
+    def add_image(self):
+        name, _ = QFileDialog.getOpenFileName(self, "Import Image", "",
+                                               "Images (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff)")
+        if not name:
+            return
+        try:
+            asset = import_image(name)
+        except (OSError, ValueError) as exc:
+            self.error(exc)
+            return
+        key = model.uid()
+
+        def add():
+            self.data["assets"][key] = asset
+            item = model.element("Image", text=key)
+            self.selection = item["id"]
+            self.set_items([*self.items, item])
+
+        self.change(add)
+
+    def edit_fields(self):
+        definition = self.definition
+        fields = definition["fields"]
+        choices = ["Add a field", *[f'{field["name"]} [{field["id"][:8]}]' for field in fields]]
+        choice, accepted = QInputDialog.getItem(self, "Template Fields", "Field", choices, editable=False)
+        if not accepted:
+            return
+        index = choices.index(choice) - 1
+        original = fields[index] if index >= 0 else model.field("")
+        types = {kind: kind for kind in model.FIELD_TYPES}
+        # Keep a field type stable once defined so its card values remain valid.
+        if index >= 0:
+            types = {original["kind"]: original["kind"]}
+        specs = [("name", "Name", original["name"], None),
+                 ("kind", "Type", original["kind"], types),
+                 ("required", "Required by template", original["required"], None),
+                 ("collection", "Required by collection", original["id"] in
+                  self.data["collection"]["required"], None)]
+        if index >= 0:
+            specs += [("default", "Default", original["default"],
+                       image_choices(self.data) if original["kind"] == "image" else "multiline"),
+                      ("remove", "Remove field from this template", False, None)]
+        edit = form(self, "Edit Shared Field", specs)
+        if edit is None:
+            return
+
+        def apply():
+            required = self.data["collection"]["required"]
+            key = original["id"]
+            if edit.get("remove"):
+                fields.pop(index)
+                # Leave field values and bindings intact so Check Card can identify broken bindings.
+                return
+            if not edit["name"].strip():
+                raise ValueError("Enter a field name.")
+            updated = dict(original, name=edit["name"].strip(), kind=edit["kind"],
+                           required=edit["required"],
+                           default=typed_value(edit["kind"], edit.get("default", "")))
+            if edit["collection"] and key not in required:
+                required.append(key)
+            if not edit["collection"] and key in required:
+                required.remove(key)
+            if index < 0:
+                fields.append(updated)
+            else:
+                fields[index] = updated
+
+        self.change(apply)
+
+    def edit_values(self):
+        fields = self.definition["fields"]
+        if not fields:
+            self.error("Create a field with Edit Fields first.")
+            return
+        choices = [f'{field["name"]} [{field["id"][:8]}]' for field in fields]
+        chosen, accepted = QInputDialog.getItem(self, "Card Values", "Field", choices, editable=False)
+        if not accepted:
+            return
+        field = fields[choices.index(chosen)]
+        key, kind = field["id"], field["kind"]
+        options = image_choices(self.data) if kind == "image" else (
+            "multiline" if kind in ("multiline", "key-value") else None)
+        edit = form(self, field["name"], [
+            ("value", "Card value", model.field_value(self.card, field), options),
+            ("inherit", "Use template default", False, None),
+        ])
+        if edit is None:
+            return
+
+        def apply():
+            if edit["inherit"]:
+                self.card["values"].pop(key, None)
+                return
+            value = typed_value(kind, edit["value"])
+            if not model.value_valid(kind, value, self.data["assets"]):
+                raise ValueError("Enter a valid field value.")
+            self.card["values"][key] = value
+
+        self.change(apply)
+
+    def check_card(self):
+        issues = model.issues(self.data, self.card, self.definition)
+        QMessageBox.information(self, "Card Validation", "\n".join(issues) or "The card passes validation.")
+
+    def collection_details(self):
+        collection, fmt = self.data["collection"], self.data["format"]
+        edit = form(self, "Collection & Format", [
+            ("name", "Collection name", collection["name"], None),
+            ("prefix", "Code prefix", collection["prefix"], None),
+            ("series", "Set identifier", collection["series"], None),
+            ("pattern", "Code pattern", collection["pattern"], None),
+            ("width", "Width (in)", float(fmt["width"]), (0.01, 100, 3)),
+            ("height", "Height (in)", float(fmt["height"]), (0.01, 100, 3)),
+            ("dpi", "Resolution (DPI)", fmt["dpi"], (1, 2400, 0)),
+            ("bleed", "Bleed per edge (in)", float(fmt["bleed"]), (0, 5, 3)),
+            ("safe", "Safe inset (in)", float(fmt["safe"]), (0, 50, 3)),
+        ])
+        if edit:
+            def apply():
+                fmt.update({key: edit[key] for key in fmt.keys() & edit.keys()})
+                collection.update({key: edit[key] for key in collection.keys() & edit.keys()})
+            self.change(apply)
+
+    def card_details(self):
+        import json
+        card = self.card
+        edit = form(self, "Card Details", [
+            ("code", "Collector code override", card["code"], None),
+            ("revision", "Revision", card["revision"], (1, 999999, 0)),
+            ("variant", "Variant", card["variant"], None),
+            ("external", "External identifiers (JSON)", json.dumps(card["external"], ensure_ascii=False),
+             "multiline"),
+        ])
+        if edit:
+            def apply():
+                card.update(dict(edit, external=external_ids(edit["external"])))
+            self.change(apply)
+
+    def error(self, message):
+        QMessageBox.warning(self, "DeckArchWizard", str(message))
+
+    def confirm_discard(self):
+        if self.data == self.saved:
+            return True
+        buttons = (QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard |
+                   QMessageBox.StandardButton.Cancel)
+        result = QMessageBox.question(self, "Unsaved Changes", "Save project changes?", buttons)
+        if result == QMessageBox.StandardButton.Save:
+            return self.save()
+        return result == QMessageBox.StandardButton.Discard
+
+    def reset(self, data, path=None):
+        self.data = data
+        self.path = path
+        self.saved = deepcopy(data)
+        self.undo_states.clear()
+        self.redo_states.clear()
+        self.card_id = data["cards"][0]["id"]
+        self.selection = None
+        self.edit_template.setChecked(False)
+        self.animate_foil.setChecked(False)
+        self.foil_tilt.setValue(0)
+        self.side_picker.setCurrentIndex(0)
+        self.fit()
+        self.refresh()
+
+    def new(self):
+        if self.confirm_discard():
+            self.reset(model.project(starters()))
+
+    def open(self):
+        if not self.confirm_discard():
+            return
+        name, _ = QFileDialog.getOpenFileName(self, "Open Project", "", PROJECT_FILTER)
+        if name:
+            try:
+                self.reset(model.load(name), Path(name))
+            except (ValueError, OSError) as exc:
+                self.error(exc)
+
+    @staticmethod
+    def suffix(name, extension):
+        path = Path(name)
+        return path if path.suffix.lower() == extension else Path(str(path) + extension)
+
+    def write_project(self, path):
+        try:
+            model.save(path, self.data)
+        except (ValueError, OSError) as exc:
+            self.error(exc)
+            return False
+        self.path = path
+        self.saved = deepcopy(self.data)
+        self.refresh()
+        return True
+
+    def save(self):
+        return self.write_project(self.path) if self.path else self.save_as()
+
+    def save_as(self):
+        name, _ = QFileDialog.getSaveFileName(self, "Save Project", str(self.path or ""), PROJECT_FILTER)
+        return bool(name) and self.write_project(self.suffix(name, ".deckarch"))
+
+    def export(self):
+        settings = form(self, "Export PNG", [
+            ("side", "Surface", self.side, {"Front": "front", "Back": "back"}),
+            ("finish", "Output", "digital", {"Digital card": "digital", "Base artwork": "base",
+                                             "Foil mask": "mask"}),
+            ("bleed", "Include bleed", False, None),
+        ])
+        if settings is None:
+            return
+        warnings = model.issues(self.data, self.card, self.definition) if settings["finish"] != "mask" else []
+        if warnings and QMessageBox.question(self, "Card Validation",
+                "\n".join(warnings) + "\n\nExport anyway?") != QMessageBox.StandardButton.Yes:
+            return
+        name, _ = QFileDialog.getSaveFileName(self, "Export PNG", "", "PNG Image (*.png)")
+        if name:
+            try:
+                export_png(self.suffix(name, ".png"), self.data, self.card, self.definition,
+                           settings["side"], settings["bleed"],
+                           finish=settings["finish"], tilt=self.foil_tilt.value())
+                self.statusBar().showMessage("PNG exported", 4000)
+            except (ValueError, OSError) as exc:
+                self.error(exc)
+
+    def print_cards(self):
+        options = form(self, "Print Cards to PDF", [
+            ("scope", "Cards", "collection", {"Whole collection": "collection", "Selected card": "card"}),
+            ("paper", "Paper", "US Letter", {name: name for name in PAPER_SIZES}),
+            ("sides", "Surfaces", "front", {"Fronts only": "front", "Backs only": "back",
+                "Double-sided · flip on long edge": "long", "Double-sided · flip on short edge": "short"}),
+            ("finish", "Artwork", "digital", {"Simulated foil": "digital", "Base artwork": "base"}),
+            ("bleed", "Include bleed", True, None),
+            ("marks", "Draw crop marks", True, None),
+        ])
+        if options is None:
+            return
+        cards = self.data["cards"] if options.pop("scope") == "collection" else [self.card]
+        name, _ = QFileDialog.getSaveFileName(self, "Save Print-ready PDF", "", "PDF (*.pdf)")
+        if not name:
+            return
+        try:
+            print_pdf(self.suffix(name, ".pdf"), self.data, cards, **options,
+                      tilt=self.foil_tilt.value())
+            self.statusBar().showMessage("Print-ready PDF saved. Print at Actual size (100%).", 7000)
+        except (ValueError, OSError) as exc:
+            self.error(exc)
+
+    def closeEvent(self, event):
+        if self.confirm_discard():
+            event.accept()
+        else:
+            event.ignore()
+
+
+STYLE = """
+QWidget { background: #242833; color: #e8edf5; font-family: 'Segoe UI'; font-size: 13px; }
+QToolBar { background: #282d39; border-bottom: 1px solid #3a4354; spacing: 7px; padding: 8px; }
+QToolButton, QPushButton, QComboBox, QLineEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox {
+    background: #303746; border: 1px solid #424d60; border-radius: 3px; padding: 5px 8px;
+}
+QPushButton:hover, QToolButton:hover { background: #3b465b; border-color: #769aca; }
+QPushButton:disabled, QToolButton:disabled, QComboBox:disabled { color: #8390a1; }
+QLabel[section="true"] { color: #a9c8f2; font-weight: 600; padding-top: 8px; }
+QListWidget { background: #1e222c; border: 1px solid #3b4456; }
+QListWidget::item { padding: 6px; }
+QListWidget::item:selected { background: #365784; color: #ffffff; }
+QSplitter::handle { background: #3b4456; width: 1px; }
+QStatusBar { background: #1b2029; color: #b9c7da; }
+"""
+
+
+def main():
+    app = QApplication([])
+    app.setApplicationName("DeckArchWizard")
+    app.setStyle("Fusion")
+    app.setStyleSheet(STYLE)
+    editor = Editor()
+    editor.show()
+    return app.exec()

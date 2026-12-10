@@ -1,0 +1,196 @@
+import os
+import tempfile
+import unittest
+from copy import deepcopy
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PIL import Image
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from deckarchwizard import model
+from deckarchwizard.editor import Editor
+from deckarchwizard.render import export_png, import_image
+from deckarchwizard.starters import starters
+
+
+class ProjectTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        self.data = model.project(starters())
+        self.card = self.data["cards"][0]
+        self.definition = self.data["templates"][0]
+
+    def test_template_inheritance_and_stable_values(self):
+        definition = self.definition
+        field = definition["fields"][0]
+        self.card["values"][field["id"]] = "Sample"
+        field["name"] = "Renamed"
+        layers = deepcopy(definition["front"])
+        layers[0]["opacity"] = 62
+        model.set_layout(self.card, definition, "front", layers)
+        definition["front"][0]["fill"] = "#ffccaa"
+        result = model.layout(self.card, definition, "front")[0]
+        self.assertEqual(result["opacity"], 62)
+        self.assertEqual(result["fill"], "#ffccaa")
+        self.assertEqual(model.field_value(self.card, field), "Sample")
+        model.validate(self.data)
+
+    def test_round_trip_embedded_image_and_failed_replacement(self):
+        with tempfile.TemporaryDirectory() as directory:
+            image = Path(directory) / "asset.png"
+            Image.new("RGBA", (4, 3), "red").save(image)
+            key = model.uid()
+            self.data["assets"][key] = import_image(image)
+            self.card["values"][self.definition["fields"][2]["id"]] = key
+            path = Path(directory) / "project.deckarch"
+            model.save(path, self.data)
+            image.unlink()
+            self.assertEqual(model.load(path), self.data)
+            self.data["version"] = 99
+            with self.assertRaisesRegex(ValueError, "version"):
+                model.save(path, self.data)
+            self.assertEqual(model.load(path)["version"], model.VERSION)
+
+    def test_codes_and_bindings(self):
+        self.assertTrue(model.issues(self.data, self.card, self.definition))
+        another = model.add_card(self.data, self.definition["id"])
+        another["code"] = "card-s01-001"
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            model.validate(self.data)
+        self.definition["front"][0]["binding"] = "missing"
+        self.assertTrue(any("Invalid front binding" in issue for issue in
+                            model.issues(self.data, self.card, self.definition)))
+
+    def test_trimmed_front_and_bleed_back(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for side, bleed, size in (("front", False, (750, 1050)),
+                                      ("back", True, (825, 1125))):
+                path = Path(directory) / f"{side}.png"
+                export_png(path, self.data, self.card, self.definition, side, bleed)
+                with Image.open(path) as image:
+                    self.assertEqual(image.size, size)
+                    self.assertAlmostEqual(image.info["dpi"][0], 300, places=1)
+                    self.assertEqual(image.getpixel((0, 0))[3], 255)
+
+    def test_canvas_drag_undo_redo_and_surface_switch(self):
+        editor = Editor()
+        editor.show()
+        self.app.processEvents()
+        editor.kind_picker.setCurrentText("Shape")
+        editor.add_element()
+        layer_id = editor.selection
+        before = editor.selected["x"]
+        scale, origin = editor.canvas.coordinates()
+        position = QPoint(
+            round(origin.x() + (before + 2) * scale),
+            round(origin.y() + (editor.selected["y"] + 2) * scale))
+        target = position + QPoint(round(8 * scale), 0)
+        QTest.mousePress(editor.canvas, Qt.MouseButton.LeftButton, pos=position)
+        QTest.mouseMove(editor.canvas, target)
+        QTest.mouseRelease(editor.canvas, Qt.MouseButton.LeftButton, pos=target)
+        self.assertEqual(editor.selection, layer_id)
+        self.assertAlmostEqual(editor.selected["x"], before + 8, delta=0.3)
+        editor.undo()
+        self.assertEqual(editor.selected["x"], before)
+        editor.redo()
+        self.assertGreater(editor.selected["x"], before)
+        editor.side_picker.setCurrentText("Back")
+        self.assertNotIn(layer_id, [layer["id"] for layer in editor.items])
+        editor.saved = deepcopy(editor.data)
+        editor.close()
+
+    def test_shared_editor_preserves_per_card_overrides(self):
+        editor = Editor()
+        base = editor.definition["front"][3]
+        identifier = base["id"]
+        editor.select(identifier)
+        editor.replace(dict(editor.selected, opacity=70))
+        editor.edit_template.setChecked(True)
+        editor.select(identifier)
+        self.assertEqual(editor.selected["opacity"], 100)
+        editor.replace(dict(editor.selected, fill="#103030"))
+        editor.edit_template.setChecked(False)
+        editor.select(identifier)
+        self.assertEqual(editor.selected["opacity"], 70)
+        self.assertEqual(editor.selected["fill"], "#103030")
+        editor.saved = deepcopy(editor.data)
+        editor.close()
+
+    def test_foil_png_mask_matches_layer_coverage(self):
+        definition = self.data["templates"][2]
+        self.card["template"] = definition["id"]
+        config = {"profile": "Holographic", "intensity": 100}
+        definition["front"] = [
+            model.element("Shape", 10, 10, 30, 30, fill="#202020", thickness=0, radius=0, foil=config),
+            model.element("Shape", 20, 20, 10, 10, fill="#000000", thickness=0, radius=0),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            pixels = {}
+            for finish, tilt in (("digital", 0), ("digital", 80), ("base", 0), ("mask", 0)):
+                path = Path(directory) / f"{finish}-{tilt}.png"
+                export_png(path, self.data, self.card, definition, "front", finish=finish, tilt=tilt)
+                with Image.open(path) as image:
+                    self.assertEqual(image.size, (750, 1050))
+                    pixels[finish, tilt] = [image.getpixel((int(mm * 300 / 25.4),) * 2)
+                                            for mm in (5, 15, 25)]
+                    if finish == "mask":
+                        self.assertEqual(image.mode, "L")
+            self.assertEqual(pixels["mask", 0], [0, 255, 0])
+            self.assertNotEqual(pixels["digital", 0][1], pixels["base", 0][1])
+            self.assertNotEqual(pixels["digital", 0][1], pixels["digital", 80][1])
+            self.assertEqual(pixels["digital", 0][2], pixels["base", 0][2])
+
+    def test_foil_persistence_and_override_validation(self):
+        layer = self.definition["back"][1]
+        layer["foil"] = {"profile": "Metallic Gold"}
+        other = model.add_card(self.data, self.definition["id"])
+        items = deepcopy(self.definition["back"])
+        items[1]["foil"] = {"profile": "Metallic Silver", "intensity": 35}
+        model.set_layout(other, self.definition, "back", items)
+        layer["foil"]["profile"] = "Aurora"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "foil.deckarch"
+            model.save(path, self.data)
+            reopened = model.load(path)
+        self.assertEqual(model.layout(reopened["cards"][0], reopened["templates"][0], "back")[1]
+                         ["foil"]["profile"], "Aurora")
+        self.assertEqual(model.layout(reopened["cards"][1], reopened["templates"][0], "back")[1]
+                         ["foil"]["profile"], "Metallic Silver")
+        layer["foil"]["intensity"] = 101
+        with self.assertRaisesRegex(ValueError, "foil"):
+            model.validate(self.data)
+
+    def test_duplex_print_coordinates_and_pdf_pages(self):
+        import re
+
+        from deckarchwizard.printing import back_slot, print_pdf, sheet_slots
+
+        page_width, page_height = 215.9, 279.4
+        width, height = 63.5, 88.9
+        slots = sheet_slots(page_width, page_height, width, height, bleed=3.175)
+        self.assertEqual(len(slots), 4)
+        x, y = slots[0]
+        long_x, long_y = back_slot(x, y, page_width, page_height, width, height, "long")
+        short_x, short_y = back_slot(x, y, page_width, page_height, width, height, "short")
+        self.assertAlmostEqual(x + long_x + width, page_width)
+        self.assertAlmostEqual(y + short_y + height, page_height)
+        self.assertEqual((long_y, short_x), (y, x))
+        self.definition["front"][3]["foil"] = {"profile": "Prismatic", "pattern": "Brushed"}
+        for _ in range(len(slots)):
+            model.add_card(self.data, self.definition["id"])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cards.pdf"
+            print_pdf(path, self.data, self.data["cards"], paper="US Letter", sides="long",
+                      finish="digital", bleed=True, marks=True)
+            content = path.read_bytes()
+            self.assertTrue(content.startswith(b"%PDF-"))
+            self.assertEqual(len(re.findall(rb"/Type\s*/Page\b", content)), 4)
+            self.assertRegex(content, rb"/MediaBox\s*\[0\s+0\s+612\S*\s+792\S*\s*\]")
+
