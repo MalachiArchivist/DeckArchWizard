@@ -15,7 +15,7 @@ from .foil import valid as valid_foil
 
 VERSION = 1
 SURFACES = ("front", "back")
-SHAPES = ("Rounded rectangle", "Rectangle", "Ellipse", "Triangle", "Diamond", "Pentagon", "Hexagon", "Star", "Shield")
+SHAPES = ("Rounded rectangle", "Rectangle", "Square", "Circle", "Ellipse", "Triangle", "Diamond", "Pentagon", "Hexagon", "Star", "Shield")
 FIELD_TYPES = ("text", "multiline", "number", "key-value", "image")
 KINDS = ("Text", "Image", "Shape", "Background", "Border", "Frame", "Key-value",
          "Statistic", "Description", "Table", "Icon", "Divider", "Stat bar",
