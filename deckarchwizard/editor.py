@@ -504,12 +504,7 @@ class Editor(QMainWindow):
                 ("color", "Text color", None), ("gradient", "Gradient end color", None),
                 ("font", "Font family", None), ("italic", "Italic", None),
             )]
-        current_value = item["text"]
-        if is_image:
-            target = next((f for f in self.definition["fields"]
-                           if f["id"] == item["binding"] and f["kind"] == "image"), None)
-            if target:
-                current_value = target["default"] if self.template_mode else model.field_value(self.card, target)
+        current_value = self.element_content(item)
         specs += [("binding", "Information field", item["binding"], binding),
                   ("text", "Image" if is_image else "Content", current_value,
                    image_choices(self.data) if is_image else "multiline")]
@@ -520,20 +515,34 @@ class Editor(QMainWindow):
                    for k in ("fill", "stroke", "color", "gradient")):
                 self.error("Enter a valid color name or hex color.")
                 return
+            # A geometry-only edit must not freeze an inherited value or overwrite
+            # a different field when the binding changes.
+            if str(changes["text"]) == str(current_value):
+                changes.pop("text")
             self.change(lambda: self.apply_element_properties(item, changes))
+
+    def element_field(self, item, binding):
+        is_image = item["kind"] in ("Image", "Icon")
+        return next((f for f in self.definition["fields"]
+                     if f["id"] == binding and (f["kind"] == "image") == is_image), None)
+
+    def element_content(self, item):
+        target = self.element_field(item, item["binding"])
+        if target is None:
+            return item["text"]
+        return target["default"] if self.template_mode else model.field_value(self.card, target)
 
     def apply_element_properties(self, item, changes):
         changes = dict(changes)
-        if item["kind"] in ("Image", "Icon"):
-            target = next((f for f in self.definition["fields"]
-                           if f["id"] == changes.get("binding", item["binding"])
-                           and f["kind"] == "image"), None)
-            if target is not None and "text" in changes:
-                value = changes.pop("text")
-                if self.template_mode:
-                    target["default"] = value
-                else:
-                    self.card["values"][target["id"]] = value
+        target = self.element_field(item, changes.get("binding", item["binding"]))
+        if target is not None and "text" in changes:
+            value = typed_value(target["kind"], changes.pop("text"))
+            if not model.value_valid(target["kind"], value, self.data["assets"]):
+                raise ValueError("Enter a valid field value.")
+            if self.template_mode:
+                target["default"] = value
+            else:
+                self.card["values"][target["id"]] = value
         self.replace(dict(item, **changes))
 
     def edit_foil(self):
