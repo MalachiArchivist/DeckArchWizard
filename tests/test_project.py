@@ -243,3 +243,42 @@ class ProjectTests(unittest.TestCase):
         finally:
             editor.saved = deepcopy(editor.data)
             editor.close()
+
+
+    def test_bound_text_and_numeric_properties(self):
+        editor = Editor()
+        try:
+            for name, entered, expected in (
+                ("Sources", "Example reference", "Example reference"),
+                ("Measured statistic", "12.5", 12.5),
+            ):
+                field = next(f for f in editor.definition["fields"] if f["name"] == name)
+                item = next(i for i in editor.items if i["binding"] == field["id"])
+                editor.select(item["id"])
+                self.assertTrue(editor.change(lambda: editor.apply_element_properties(
+                    editor.selected, {"text": entered})))
+                self.assertEqual(editor.element_content(editor.selected), expected)
+                self.assertEqual(editor.card["values"][field["id"]], expected)
+                self.assertEqual(editor.selected["text"], item["text"])
+                editor.undo()
+                self.assertEqual(editor.element_content(editor.selected), field["default"])
+                editor.redo()
+                self.assertEqual(editor.element_content(editor.selected), expected)
+        finally:
+            editor.saved = deepcopy(editor.data)
+            editor.close()
+
+    def test_geometry_edit_preserves_inherited_value(self):
+        editor = Editor()
+        try:
+            field = next(f for f in editor.definition["fields"] if f["name"] == "Sources")
+            item = next(i for i in editor.items if i["binding"] == field["id"])
+            editor.select(item["id"])
+            self.assertTrue(editor.change(lambda: editor.apply_element_properties(
+                editor.selected, {"x": 9})))
+            self.assertNotIn(field["id"], editor.card["values"])
+            field["default"] = "New shared reference"
+            self.assertEqual(editor.element_content(editor.selected), "New shared reference")
+        finally:
+            editor.saved = deepcopy(editor.data)
+            editor.close()
