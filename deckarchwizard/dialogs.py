@@ -5,15 +5,20 @@ from PySide6.QtGui import QColor, QFont
 
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox,
                               QDoubleSpinBox, QFormLayout, QLineEdit, QPlainTextEdit,
-                              QSpinBox, QVBoxLayout, QLabel, QPushButton, QFileDialog, QMessageBox, QHBoxLayout, QColorDialog, QFontComboBox)
+                              QSpinBox, QVBoxLayout, QLabel, QPushButton, QFileDialog, QMessageBox, QHBoxLayout, QColorDialog, QFontComboBox, QScrollArea, QWidget)
 
 
 def form(parent, title, specifications):
     dialog = QDialog(parent)
     dialog.setWindowTitle(title)
     layout = QVBoxLayout(dialog)
-    fields = QFormLayout()
-    layout.addLayout(fields)
+    scroll = QScrollArea()
+    scroll.setWidgetResizable(True)
+    content = QWidget()
+    fields = QFormLayout(content)
+    scroll.setWidget(content)
+    layout.addWidget(scroll)
+    dialog.resize(560, min(700, parent.screen().availableGeometry().height() - 100))
     readers = {}
     for key, label, value, options in specifications:
         if isinstance(options, dict):
