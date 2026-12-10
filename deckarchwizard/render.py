@@ -4,12 +4,12 @@ import io
 import os
 import tempfile
 from functools import lru_cache
-from math import ceil, hypot, sqrt
+from math import ceil, hypot, sqrt, cos, sin, pi
 from pathlib import Path
 
 from PIL import Image, ImageOps
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QPen, QTransform
+from PySide6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QPen, QTransform, QPolygonF
 
 from . import foil
 from .model import PRESETS, card_code, field_value, layout
@@ -112,6 +112,31 @@ def decode_image(png):
     return QImage.fromData(base64.b64decode(png), "PNG")
 
 
+def draw_shape(painter, bounds, item):
+    shape = item.get("shape", "Rounded rectangle")
+    if shape == "Rectangle":
+        painter.drawRect(bounds)
+    elif shape == "Ellipse":
+        painter.drawEllipse(bounds)
+    elif shape == "Rounded rectangle":
+        painter.drawRoundedRect(bounds, item["radius"], item["radius"])
+    else:
+        if shape == "Shield":
+            coordinates = [(-1,-1), (1,-1), (1,0.2), (0,1), (-1,0.2)]
+        else:
+            count = {"Triangle": 3, "Diamond": 4, "Pentagon": 5,
+                     "Hexagon": 6, "Star": 10}[shape]
+            coordinates = []
+            for index in range(count):
+                angle = -pi / 2 + 2 * pi * index / count
+                radius = 0.43 if shape == "Star" and index % 2 else 1
+                coordinates.append((cos(angle)*radius, sin(angle)*radius))
+        center = bounds.center()
+        painter.drawPolygon(QPolygonF([QPointF(center.x()+x*bounds.width()/2,
+                                               center.y()+y*bounds.height()/2)
+                                      for x,y in coordinates]))
+
+
 def draw_element(painter, item, data, card, definition, palette, placeholders):
     bounds = rect(item)
     background, panel, accent, ink = palette
@@ -134,7 +159,7 @@ def draw_element(painter, item, data, card, definition, palette, placeholders):
             painter.setBrush(fill)
         else:
             painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawRoundedRect(bounds, item["radius"], item["radius"])
+        draw_shape(painter, bounds, item)
         if kind == "Stat bar":
             try:
                 fraction = min(100, max(0, float(value))) / 100
