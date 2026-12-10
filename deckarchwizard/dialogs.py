@@ -1,9 +1,11 @@
 """Property dialogs shared by the editor."""
 import json
 
+from PySide6.QtGui import QColor, QFont
+
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox,
                               QDoubleSpinBox, QFormLayout, QLineEdit, QPlainTextEdit,
-                              QSpinBox, QVBoxLayout, QLabel, QPushButton, QFileDialog, QMessageBox, QHBoxLayout)
+                              QSpinBox, QVBoxLayout, QLabel, QPushButton, QFileDialog, QMessageBox, QHBoxLayout, QColorDialog, QFontComboBox)
 
 
 def form(parent, title, specifications):
@@ -20,6 +22,25 @@ def form(parent, title, specifications):
                 widget.addItem(name, stored_value)
             widget.setCurrentIndex(max(0, widget.findData(value)))
             read = widget.currentData
+        elif key in ("fill", "stroke", "color", "gradient"):
+            widget = QLabel()
+            row = QHBoxLayout(widget)
+            row.setContentsMargins(0, 0, 0, 0)
+            entry = QLineEdit(value)
+            choose = QPushButton("Choose…")
+            def pick_color(checked=False, entry=entry):
+                initial = QColor(entry.text())
+                selected = QColorDialog.getColor(initial if initial.isValid() else QColor("white"), dialog)
+                if selected.isValid():
+                    entry.setText(selected.name())
+            choose.clicked.connect(pick_color)
+            row.addWidget(entry)
+            row.addWidget(choose)
+            read = entry.text
+        elif key == "font":
+            widget = QFontComboBox()
+            widget.setCurrentFont(QFont(value))
+            read = lambda widget=widget: widget.currentFont().family()
         elif isinstance(value, bool):
             widget = QCheckBox()
             widget.setChecked(value)
@@ -126,6 +147,15 @@ def create_element_dialog(parent, kind, definitions, data):
             rows.addRow("Artwork", image_row)
         else:
             rows.addRow("Initial content", content)
+    appearance = QComboBox()
+    for label, value in (("Default", ""), ("Light ink", "#ffffff"), ("Dark ink", "#182628"),
+                         ("Gold", "#d7ac75"), ("Silver", "#c4cbd8")):
+        appearance.addItem(label, value)
+    rows.addRow("Accent", appearance)
+    preview = QLabel()
+    preview.setWordWrap(True)
+    preview.setMinimumHeight(52)
+    outer.addWidget(preview)
     def refresh():
         new = mode.currentData() == "new"
         existing = mode.currentData() not in ("static", "new")
@@ -134,7 +164,17 @@ def create_element_dialog(parent, kind, definitions, data):
         content.setEnabled(not existing)
         artwork.setEnabled(not existing and not file_path[0])
         browse.setEnabled(not existing)
+        preview.setText((name.text() + ": " if new else "") +
+                        (("Selected artwork" if file_path[0] else artwork.currentText()) if image
+                         else content.toPlainText() if not decorative else kind))
+        preview.setStyleSheet("padding: 8px; border: 1px solid #687487; color: " +
+                              (appearance.currentData() or "#e8edf5"))
     mode.currentIndexChanged.connect(refresh)
+    appearance.currentIndexChanged.connect(refresh)
+    name.textChanged.connect(refresh)
+    content.textChanged.connect(refresh)
+    artwork.currentIndexChanged.connect(refresh)
+    browse.clicked.connect(refresh)
     refresh()
     buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok |
                                QDialogButtonBox.StandardButton.Cancel)
@@ -154,6 +194,7 @@ def create_element_dialog(parent, kind, definitions, data):
                 QMessageBox.warning(dialog, "Invalid value", "Enter a valid numeric value.")
                 return
         result.update(source=source, name=name.text().strip(), field_kind=field_kind.currentData(),
+                      accent=appearance.currentData(),
                       value=value, path=file_path[0] if image and source in ("static", "new") else None)
         dialog.accept()
     buttons.accepted.connect(accept)
