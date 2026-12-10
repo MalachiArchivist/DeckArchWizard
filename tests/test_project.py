@@ -194,3 +194,52 @@ class ProjectTests(unittest.TestCase):
             self.assertEqual(len(re.findall(rb"/Type\s*/Page\b", content)), 4)
             self.assertRegex(content, rb"/MediaBox\s*\[0\s+0\s+612\S*\s+792\S*\s*\]")
 
+
+
+    def test_bound_artwork_assignment_and_undo(self):
+        editor = Editor()
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "art.png"
+                Image.new("RGBA", (8, 8), "red").save(path)
+                key = model.uid()
+                editor.data["assets"][key] = import_image(path)
+                image = next(item for item in editor.items
+                             if item["kind"] == "Image" and item["binding"])
+                editor.select(image["id"])
+                field = next(f for f in editor.definition["fields"]
+                             if f["id"] == image["binding"])
+                before = model.field_value(editor.card, field)
+                self.assertTrue(editor.change(lambda: editor.apply_element_properties(
+                    editor.selected, {"text": key})))
+                self.assertEqual(model.field_value(editor.card, field), key)
+                editor.undo()
+                self.assertEqual(model.field_value(editor.card, field), before)
+                editor.redo()
+                self.assertEqual(model.field_value(editor.card, field), key)
+                editor.edit_template.setChecked(True)
+                editor.select(image["id"])
+                self.assertTrue(editor.change(lambda: editor.apply_element_properties(
+                    editor.selected, {"text": key})))
+                field = next(f for f in editor.definition["fields"]
+                             if f["id"] == image["binding"])
+                self.assertEqual(field["default"], key)
+        finally:
+            editor.saved = deepcopy(editor.data)
+            editor.close()
+
+    def test_direct_alignment_controls(self):
+        editor = Editor()
+        try:
+            editor.kind_picker.setCurrentText("Shape")
+            editor.add_element()
+            self.assertEqual(len(editor.alignment_buttons), 6)
+            editor.alignment_buttons[0].click()
+            self.assertAlmostEqual(editor.selected["x"], 0)
+            editor.alignment_buttons[3].click()
+            self.assertAlmostEqual(editor.selected["y"], 0)
+            editor.toggle_layer("locked")
+            self.assertTrue(all(not button.isEnabled() for button in editor.alignment_buttons))
+        finally:
+            editor.saved = deepcopy(editor.data)
+            editor.close()
