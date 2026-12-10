@@ -8,7 +8,7 @@ from PySide6.QtCore import QPointF, QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout,
     QHBoxLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem, QMainWindow,
-    QMessageBox, QPushButton, QSlider, QSplitter, QToolBar, QVBoxLayout, QWidget)
+    QMessageBox, QPushButton, QSlider, QSplitter, QToolBar, QVBoxLayout, QWidget, QMenu)
 
 from . import foil, model
 from .canvas import Canvas
@@ -126,8 +126,27 @@ class Editor(QMainWindow):
         self.heading(left_box, "Elements & Fields")
         self.kind_picker = QComboBox()
         self.kind_picker.addItems(model.KINDS)
-        left_box.addWidget(self.kind_picker)
-        self.button(left_box, "Add Element", self.add_element)
+        self.kind_picker.hide()
+        self.element_menu = QMenu(self)
+        for category, kinds in (
+            ("Content", ("Text", "Description", "Image")),
+            ("Information & stats", ("Key-value", "Statistic", "Table", "Stat bar", "Repeating")),
+            ("Decoration", ("Shape", "Border", "Frame", "Divider", "Background")),
+            ("Identification", ("Card code", "Icon")),
+        ):
+            submenu = self.element_menu.addMenu(category)
+            for kind in kinds:
+                action = submenu.addAction(kind)
+                action.triggered.connect(lambda checked=False, k=kind: self.add_element_kind(k))
+        palette_button = QPushButton("Add element…")
+        palette_button.setMenu(self.element_menu)
+        left_box.addWidget(palette_button)
+        for group in (("Text", "Image"), ("Statistic", "Shape")):
+            row = QHBoxLayout()
+            for kind in group:
+                self.button(row, "+ " + kind,
+                            lambda checked=False, k=kind: self.add_element_kind(k))
+            left_box.addLayout(row)
         self.button(left_box, "Edit Fields", self.edit_fields)
         self.button(left_box, "Edit Card Values", self.edit_values)
         self.button(left_box, "Import Image", self.add_image)
@@ -423,6 +442,10 @@ class Editor(QMainWindow):
                 definition[side] = deepcopy(model.layout(self.card, self.definition, side))
         self.change(lambda: self.data["templates"].append(definition))
 
+    def add_element_kind(self, kind):
+        self.kind_picker.setCurrentText(kind)
+        self.add_element()
+
     def add_element(self):
         kind = self.kind_picker.currentText()
         bounds = card_rect(self.data)
@@ -432,8 +455,18 @@ class Editor(QMainWindow):
         elif kind in ("Border", "Frame"):
             item = model.element(kind, width * 0.04, height * 0.04, width * 0.92, height * 0.92)
         else:
-            item = model.element(kind, width * 0.1, height * 0.1, width * 0.8, height * 0.13,
-                                 text="Text" if kind == "Text" else "")
+            sizes = {"Image": (0.65, 0.35), "Icon": (0.18, 0.13),
+                     "Table": (0.8, 0.22), "Repeating": (0.8, 0.22),
+                     "Description": (0.8, 0.18), "Divider": (0.8, 0.025),
+                     "Stat bar": (0.6, 0.055), "Statistic": (0.45, 0.07),
+                     "Shape": (0.45, 0.2), "Card code": (0.45, 0.065)}
+            wf, hf = sizes.get(kind, (0.75, 0.1))
+            w, h = width * wf, height * hf
+            content = {"Text": "Text", "Description": "Description",
+                       "Key-value": "Label: Value", "Statistic": "Stat: 0",
+                       "Table": "Label | Value", "Repeating": "Item 1",
+                       "Stat bar": "50"}.get(kind, "")
+            item = model.element(kind, (width-w)/2, (height-h)/2, w, h, text=content)
         self.insert(item, bottom=kind == "Background")
 
     def insert(self, item, bottom=False):
