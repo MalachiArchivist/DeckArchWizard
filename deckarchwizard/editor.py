@@ -175,11 +175,15 @@ class Editor(QMainWindow):
         right_box.addWidget(self.details)
         self.edit_button = self.button(right_box, "Edit Selected Element", self.edit_element)
         self.foil_button = self.button(right_box, "Foil Settings", self.edit_foil)
-        self.alignment = QComboBox()
-        self.alignment.addItems(["Align to card…", "Left", "Horizontal center", "Right",
-                                 "Top", "Vertical center", "Bottom"])
-        self.alignment.activated.connect(self.align)
-        right_box.addWidget(self.alignment)
+        self.heading(right_box, "Align to card")
+        self.alignment_buttons = []
+        for group in (((1, "Left"), (2, "H center"), (3, "Right")),
+                      ((4, "Top"), (5, "V center"), (6, "Bottom"))):
+            row = QHBoxLayout()
+            for index, label in group:
+                button = self.button(row, label, lambda checked=False, i=index: self.align(i))
+                self.alignment_buttons.append(button)
+            right_box.addLayout(row)
         self.heading(right_box, "Layers")
         self.layers = QListWidget()
         self.layers.currentItemChanged.connect(self.layer_selected)
@@ -290,7 +294,8 @@ class Editor(QMainWindow):
         item = self.selected
         self.edit_button.setEnabled(item is not None and not item["locked"])
         self.foil_button.setEnabled(item is not None and not item["locked"])
-        self.alignment.setEnabled(item is not None and not item["locked"])
+        for button in self.alignment_buttons:
+            button.setEnabled(item is not None and not item["locked"])
         self.details.setText(
             f'{item["kind"]}\nX {item["x"]:.2f}   Y {item["y"]:.2f} mm\n'
             f'{item["w"]:.2f} × {item["h"]:.2f} mm   ·   {item["rotation"]:g}°'
@@ -464,9 +469,8 @@ class Editor(QMainWindow):
                 self.change(lambda: self.set_items(items))
 
     def align(self, index):
-        self.alignment.setCurrentIndex(0)
         item = self.selected
-        if not index or not item or item["locked"]:
+        if index not in range(1, 7) or not item or item["locked"]:
             return
         bounds = card_rect(self.data)
         box = transform(item).mapRect(rect(item))
@@ -500,8 +504,14 @@ class Editor(QMainWindow):
                 ("color", "Text color", None), ("gradient", "Gradient end color", None),
                 ("font", "Font family", None), ("italic", "Italic", None),
             )]
+        current_value = item["text"]
+        if is_image:
+            target = next((f for f in self.definition["fields"]
+                           if f["id"] == item["binding"] and f["kind"] == "image"), None)
+            if target:
+                current_value = target["default"] if self.template_mode else model.field_value(self.card, target)
         specs += [("binding", "Information field", item["binding"], binding),
-                  ("text", "Image" if is_image else "Content", item["text"],
+                  ("text", "Image" if is_image else "Content", current_value,
                    image_choices(self.data) if is_image else "multiline")]
         changes = form(self, f'{item["kind"]} Properties', specs)
         if changes is not None:
@@ -510,7 +520,21 @@ class Editor(QMainWindow):
                    for k in ("fill", "stroke", "color", "gradient")):
                 self.error("Enter a valid color name or hex color.")
                 return
-            self.change(lambda: self.replace(dict(item, **changes)))
+            self.change(lambda: self.apply_element_properties(item, changes))
+
+    def apply_element_properties(self, item, changes):
+        changes = dict(changes)
+        if item["kind"] in ("Image", "Icon"):
+            target = next((f for f in self.definition["fields"]
+                           if f["id"] == changes.get("binding", item["binding"])
+                           and f["kind"] == "image"), None)
+            if target is not None and "text" in changes:
+                value = changes.pop("text")
+                if self.template_mode:
+                    target["default"] = value
+                else:
+                    self.card["values"][target["id"]] = value
+        self.replace(dict(item, **changes))
 
     def edit_foil(self):
         item = self.selected
@@ -555,9 +579,13 @@ class Editor(QMainWindow):
 
         def add():
             self.data["assets"][key] = asset
-            item = model.element("Image", text=key)
-            self.selection = item["id"]
-            self.set_items([*self.items, item])
+            selected = self.selected
+            if selected and selected["kind"] in ("Image", "Icon") and not selected["locked"]:
+                self.apply_element_properties(selected, {"text": key})
+            else:
+                item = model.element("Image", text=key)
+                self.selection = item["id"]
+                self.set_items([*self.items, item])
 
         self.change(add)
 
