@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, 
 
 from . import foil, model
 from .canvas import Canvas
-from .dialogs import external_ids, form, image_choices, typed_value
+from .dialogs import external_ids, form, image_choices, typed_value, create_element_dialog
 from .printing import PAPER_SIZES, print_pdf
 from .render import card_rect, export_png, import_image, transform, rect
 from .starters import starters
@@ -444,9 +444,11 @@ class Editor(QMainWindow):
 
     def add_element_kind(self, kind):
         self.kind_picker.setCurrentText(kind)
-        self.add_element()
+        settings = create_element_dialog(self, kind, self.definition["fields"], self.data)
+        if settings is not None:
+            self.add_element(settings)
 
-    def add_element(self):
+    def add_element(self, settings=None):
         kind = self.kind_picker.currentText()
         bounds = card_rect(self.data)
         width, height = bounds.width(), bounds.height()
@@ -467,7 +469,48 @@ class Editor(QMainWindow):
                        "Table": "Label | Value", "Repeating": "Item 1",
                        "Stat bar": "50"}.get(kind, "")
             item = model.element(kind, (width-w)/2, (height-h)/2, w, h, text=content)
-        self.insert(item, bottom=kind == "Background")
+        if settings is None:
+            self.insert(item, bottom=kind == "Background")
+            return
+        self.insert_configured_element(item, settings)
+
+    def insert_configured_element(self, item, settings):
+        """Insert the field, asset and layer as one undoable operation."""
+        source = settings["source"]
+        try:
+            asset = import_image(settings["path"]) if settings.get("path") else None
+        except (OSError, ValueError) as exc:
+            self.error(exc)
+            return False
+        def apply():
+            value = settings["value"]
+            if asset is not None:
+                value = model.uid()
+                self.data["assets"][value] = asset
+            if source == "new":
+                kind = settings["field_kind"]
+                value = typed_value(kind, value)
+                if not model.value_valid(kind, value, self.data["assets"]):
+                    raise ValueError("Invalid initial field value.")
+                definition = model.field(settings["name"], kind=kind)
+                self.definition["fields"].append(definition)
+                item["binding"] = definition["id"]
+                item["text"] = ""
+                if self.template_mode:
+                    definition["default"] = value
+                else:
+                    self.card["values"][definition["id"]] = value
+            elif source == "static":
+                item["text"] = str(value)
+            else:
+                if self.element_field(item, source) is None:
+                    raise ValueError("Choose a compatible existing information field.")
+                item["binding"] = source
+                item["text"] = ""
+            self.selection = item["id"]
+            items = [item, *self.items] if item["kind"] == "Background" else [*self.items, item]
+            self.set_items(items)
+        return self.change(apply)
 
     def insert(self, item, bottom=False):
         self.selection = item["id"]
