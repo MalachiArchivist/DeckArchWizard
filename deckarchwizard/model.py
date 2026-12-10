@@ -15,6 +15,7 @@ from .foil import valid as valid_foil
 
 VERSION = 1
 SURFACES = ("front", "back")
+SHAPES = ("Rounded rectangle", "Rectangle", "Ellipse", "Triangle", "Diamond", "Pentagon", "Hexagon", "Star", "Shield")
 FIELD_TYPES = ("text", "multiline", "number", "key-value", "image")
 KINDS = ("Text", "Image", "Shape", "Background", "Border", "Frame", "Key-value",
          "Statistic", "Description", "Table", "Icon", "Divider", "Stat bar",
@@ -189,6 +190,7 @@ def validate(data):
         for item in items:
             shape(item, {key: (int, float) for key in numeric}, "element")
             require(item["kind"] in KINDS, "Unsupported element type.")
+            require(item.get("shape", "Rounded rectangle") in SHAPES, "Unsupported shape.")
             require("foil" not in item or valid_foil(item["foil"]), "Invalid element foil settings.")
             require(all(finite(item[k]) and abs(item[k]) <= 100000 for k in numeric),
                     "Invalid element geometry or appearance.")
