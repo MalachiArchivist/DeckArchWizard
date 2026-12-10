@@ -114,7 +114,15 @@ def decode_image(png):
 
 def draw_shape(painter, bounds, item):
     shape = item.get("shape", "Rounded rectangle")
-    if shape == "Rectangle":
+    if shape in ("Square", "Circle"):
+        side = min(bounds.width(), bounds.height())
+        square = QRectF(0, 0, side, side)
+        square.moveCenter(bounds.center())
+        if shape == "Circle":
+            painter.drawEllipse(square)
+        else:
+            painter.drawRect(square)
+    elif shape == "Rectangle":
         painter.drawRect(bounds)
     elif shape == "Ellipse":
         painter.drawEllipse(bounds)
