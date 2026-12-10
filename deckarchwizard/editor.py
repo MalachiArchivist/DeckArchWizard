@@ -484,6 +484,8 @@ class Editor(QMainWindow):
             return False
         def apply():
             value = settings["value"]
+            if item["kind"] in ("Shape", "Frame", "Border"):
+                item["shape"] = settings.get("shape", "Rounded rectangle")
             accent = settings.get("accent", "")
             if accent:
                 item["stroke" if item["kind"] in ("Shape", "Border", "Frame", "Background", "Divider", "Stat bar") else "color"] = accent
@@ -583,6 +585,9 @@ class Editor(QMainWindow):
                 ("color", "Text color", None), ("gradient", "Gradient end color", None),
                 ("font", "Font family", None), ("italic", "Italic", None),
             )]
+        if item["kind"] in ("Shape", "Frame", "Border"):
+            specs.append(("shape", "Shape", item.get("shape", "Rounded rectangle"),
+                          {name: name for name in model.SHAPES}))
         current_value = self.element_content(item)
         specs += [("binding", "Information field", item["binding"], binding),
                   ("text", "Image" if is_image else "Content", current_value,
