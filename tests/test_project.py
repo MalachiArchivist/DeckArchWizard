@@ -282,3 +282,52 @@ class ProjectTests(unittest.TestCase):
         finally:
             editor.saved = deepcopy(editor.data)
             editor.close()
+
+
+    def test_guided_stat_creation_is_atomic(self):
+        editor = Editor()
+        try:
+            before = deepcopy(editor.data)
+            editor.kind_picker.setCurrentText("Statistic")
+            editor.add_element({"source": "new", "name": "Defense",
+                                "field_kind": "number", "value": "7", "path": None})
+            field = next(f for f in editor.definition["fields"] if f["name"] == "Defense")
+            self.assertEqual(editor.selected["binding"], field["id"])
+            self.assertEqual(editor.card["values"][field["id"]], 7)
+            editor.undo()
+            self.assertEqual(editor.data, before)
+            editor.redo()
+            self.assertEqual(editor.card["values"][field["id"]], 7)
+        finally:
+            editor.saved = deepcopy(editor.data)
+            editor.close()
+
+    def test_guided_existing_binding_preserves_value(self):
+        editor = Editor()
+        try:
+            field = next(f for f in editor.definition["fields"] if f["name"] == "Sources")
+            editor.card["values"][field["id"]] = "Existing reference"
+            editor.kind_picker.setCurrentText("Text")
+            editor.add_element({"source": field["id"], "name": "", "field_kind": "text",
+                                "value": "", "path": None})
+            self.assertEqual(editor.selected["binding"], field["id"])
+            self.assertEqual(editor.element_content(editor.selected), "Existing reference")
+        finally:
+            editor.saved = deepcopy(editor.data)
+            editor.close()
+
+    def test_starter_template_layouts(self):
+        templates = starters()
+        self.assertEqual(len(templates), 6)
+        self.assertEqual(len({t["name"] for t in templates}), 6)
+        for definition in templates:
+            with self.subTest(template=definition["name"]):
+                data = model.project([definition])
+                model.validate(data)
+                fields = {f["id"] for f in definition["fields"]}
+                for layer in definition["front"]:
+                    self.assertGreaterEqual(layer["x"], 0)
+                    self.assertGreaterEqual(layer["y"], 0)
+                    self.assertLessEqual(layer["x"] + layer["w"], 63.50001)
+                    self.assertLessEqual(layer["y"] + layer["h"], 88.90001)
+                    self.assertTrue(not layer["binding"] or layer["binding"] in fields)
