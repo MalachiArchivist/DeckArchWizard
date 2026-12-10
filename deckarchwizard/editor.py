@@ -484,6 +484,9 @@ class Editor(QMainWindow):
             return False
         def apply():
             value = settings["value"]
+            accent = settings.get("accent", "")
+            if accent:
+                item["stroke" if item["kind"] in ("Shape", "Border", "Frame", "Background", "Divider", "Stat bar") else "color"] = accent
             if asset is not None:
                 value = model.uid()
                 self.data["assets"][value] = asset
@@ -728,30 +731,26 @@ class Editor(QMainWindow):
         if not fields:
             self.error("Create a field with Edit Fields first.")
             return
-        choices = [f'{field["name"]} [{field["id"][:8]}]' for field in fields]
-        chosen, accepted = QInputDialog.getItem(self, "Card Values", "Field", choices, editable=False)
-        if not accepted:
-            return
-        field = fields[choices.index(chosen)]
-        key, kind = field["id"], field["kind"]
-        options = image_choices(self.data) if kind == "image" else (
-            "multiline" if kind in ("multiline", "key-value") else None)
-        edit = form(self, field["name"], [
-            ("value", "Card value", model.field_value(self.card, field), options),
-            ("inherit", "Use template default", False, None),
-        ])
+        specs = []
+        for field in fields:
+            key, kind = field["id"], field["kind"]
+            options = image_choices(self.data) if kind == "image" else (
+                "multiline" if kind in ("multiline", "key-value") else None)
+            specs.append((key, field["name"], model.field_value(self.card, field), options))
+            specs.append(("inherit_" + key, "Use template default", key not in self.card["values"], None))
+        edit = form(self, "Edit Card Information", specs)
         if edit is None:
             return
-
         def apply():
-            if edit["inherit"]:
-                self.card["values"].pop(key, None)
-                return
-            value = typed_value(kind, edit["value"])
-            if not model.value_valid(kind, value, self.data["assets"]):
-                raise ValueError("Enter a valid field value.")
-            self.card["values"][key] = value
-
+            for field in fields:
+                key, kind = field["id"], field["kind"]
+                value = typed_value(kind, edit[key])
+                if edit["inherit_" + key] and value == model.field_value(self.card, field):
+                    self.card["values"].pop(key, None)
+                else:
+                    if not model.value_valid(kind, value, self.data["assets"]):
+                        raise ValueError("Invalid value: " + field["name"])
+                    self.card["values"][key] = value
         self.change(apply)
 
     def check_card(self):
