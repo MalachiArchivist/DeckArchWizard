@@ -147,6 +147,11 @@ def create_element_dialog(parent, kind, definitions, data):
             rows.addRow("Artwork", image_row)
         else:
             rows.addRow("Initial content", content)
+    from .model import SHAPES
+    geometry = QComboBox()
+    geometry.addItems(SHAPES)
+    if kind in ("Shape", "Frame", "Border"):
+        rows.addRow("Shape", geometry)
     appearance = QComboBox()
     for label, value in (("Default", ""), ("Light ink", "#ffffff"), ("Dark ink", "#182628"),
                          ("Gold", "#d7ac75"), ("Silver", "#c4cbd8")):
@@ -194,7 +199,7 @@ def create_element_dialog(parent, kind, definitions, data):
                 QMessageBox.warning(dialog, "Invalid value", "Enter a valid numeric value.")
                 return
         result.update(source=source, name=name.text().strip(), field_kind=field_kind.currentData(),
-                      accent=appearance.currentData(),
+                      accent=appearance.currentData(), shape=geometry.currentText(),
                       value=value, path=file_path[0] if image and source in ("static", "new") else None)
         dialog.accept()
     buttons.accepted.connect(accept)
