@@ -8,11 +8,12 @@ from PySide6.QtCore import QPointF, QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout,
     QHBoxLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem, QMainWindow,
-    QMessageBox, QPushButton, QSlider, QSplitter, QToolBar, QVBoxLayout, QWidget)
+    QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider, QSplitter, QTabBar,
+    QToolBar, QToolButton, QVBoxLayout, QWidget, QMenu)
 
 from . import foil, model
 from .canvas import Canvas
-from .dialogs import external_ids, form, image_choices, typed_value
+from .dialogs import external_ids, form, image_choices, typed_value, create_element_dialog
 from .printing import PAPER_SIZES, print_pdf
 from .render import card_rect, export_png, import_image, transform, rect
 from .starters import starters
@@ -63,6 +64,7 @@ class Editor(QMainWindow):
 
     def make_toolbar(self):
         toolbar = QToolBar("Project")
+        toolbar.setObjectName("projectToolbar")
         toolbar.setMovable(False)
         self.addToolBar(toolbar)
         for name, key, callback in (
@@ -75,7 +77,11 @@ class Editor(QMainWindow):
             action = QAction(name, self)
             action.setShortcut(QKeySequence(key))
             action.triggered.connect(callback)
-            toolbar.addAction(action)
+            if name == "Export PNG":
+                self.export_action = action
+                self.addAction(action)
+            else:
+                toolbar.addAction(action)
             if name == "Undo":
                 self.undo_action = action
             if name == "Redo":
@@ -96,17 +102,29 @@ class Editor(QMainWindow):
         splitter = QSplitter()
         self.setCentralWidget(splitter)
         left = QWidget()
-        left.setMinimumWidth(230)
-        left.setMaximumWidth(320)
+        sidebar = QScrollArea()
+        sidebar.setObjectName("collectionPanel")
+        left.setObjectName("collectionContent")
+        sidebar.setWidgetResizable(True)
+        sidebar.setFrameShape(QScrollArea.Shape.NoFrame)
+        sidebar.setMinimumWidth(230)
+        sidebar.setMaximumWidth(320)
+        sidebar.setWidget(left)
         left_box = QVBoxLayout(left)
         left_box.setContentsMargins(16, 16, 16, 16)
+        brand = QLabel("DeckArchWizard")
+        brand.setObjectName("studioBrand")
+        left_box.addWidget(brand)
+        edition = QLabel("CARD DESIGN STUDIO")
+        edition.setObjectName("studioEdition")
+        left_box.addWidget(edition)
         self.heading(left_box, "Collection")
         self.card_picker = QComboBox()
         self.card_picker.currentIndexChanged.connect(self.change_card)
         left_box.addWidget(self.card_picker)
         self.button(left_box, "Add Card", self.add_card)
         self.button(left_box, "Card Details", self.card_details)
-        self.button(left_box, "Collection & Format", self.collection_details)
+        self.button(left_box, "Collection && Format", self.collection_details)
         self.heading(left_box, "Template")
         self.template_picker = QComboBox()
         self.template_picker.activated.connect(self.apply_template)
@@ -115,35 +133,87 @@ class Editor(QMainWindow):
         self.edit_template = QCheckBox("Edit shared template")
         self.edit_template.toggled.connect(self.set_template_mode)
         left_box.addWidget(self.edit_template)
-        self.heading(left_box, "Surface & Style")
-        self.side_picker = QComboBox()
-        self.side_picker.addItems(["Front", "Back"])
-        self.side_picker.currentTextChanged.connect(self.change_surface)
-        left_box.addWidget(self.side_picker)
+        self.heading(left_box, "Card Style")
         self.style_picker = QComboBox()
         self.style_picker.activated.connect(self.apply_style)
         left_box.addWidget(self.style_picker)
         self.heading(left_box, "Elements & Fields")
         self.kind_picker = QComboBox()
         self.kind_picker.addItems(model.KINDS)
-        left_box.addWidget(self.kind_picker)
-        self.button(left_box, "Add Element", self.add_element)
+        self.kind_picker.hide()
+        self.element_menu = QMenu(self)
+        for category, kinds in (
+            ("Content", ("Text", "Description", "Image")),
+            ("Information & stats", ("Key-value", "Statistic", "Table", "Stat bar", "Repeating")),
+            ("Decoration", ("Shape", "Border", "Frame", "Divider", "Background")),
+            ("Identification", ("Card code", "Icon")),
+        ):
+            submenu = self.element_menu.addMenu(category)
+            for kind in kinds:
+                action = submenu.addAction(kind)
+                action.triggered.connect(lambda checked=False, k=kind: self.add_element_kind(k))
+        palette_button = QPushButton("Add element…")
+        palette_button.setMenu(self.element_menu)
+        left_box.addWidget(palette_button)
+        for group in (("Text", "Image"), ("Statistic", "Shape")):
+            row = QHBoxLayout()
+            for kind in group:
+                self.button(row, "+ " + kind,
+                            lambda checked=False, k=kind: self.add_element_kind(k))
+            left_box.addLayout(row)
         self.button(left_box, "Edit Fields", self.edit_fields)
         self.button(left_box, "Edit Card Values", self.edit_values)
         self.button(left_box, "Import Image", self.add_image)
         left_box.addStretch()
-        splitter.addWidget(left)
+        splitter.addWidget(sidebar)
 
         center = QWidget()
+        center.setObjectName("studioWorkspace")
         center_box = QVBoxLayout(center)
+        center_box.setContentsMargins(12, 10, 12, 10)
+        center_box.setSpacing(8)
+        header = QWidget()
+        header.setObjectName("studioHeader")
+        header_box = QVBoxLayout(header)
+        header_box.setContentsMargins(10, 7, 10, 7)
+        header_box.setSpacing(7)
+        identity = QHBoxLayout()
+        self.workspace_card = QLabel()
+        self.workspace_card.setObjectName("studioCardTitle")
+        self.workspace_card.setTextFormat(Qt.TextFormat.PlainText)
+        self.workspace_card.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        identity.addWidget(self.workspace_card, 1)
+        self.workspace_mode = QLabel()
+        self.workspace_mode.setObjectName("studioMode")
+        identity.addWidget(self.workspace_mode)
+        header_box.addLayout(identity)
+        face_row = QHBoxLayout()
+        self.side_picker = QTabBar()
+        self.side_picker.setObjectName("cardFaces")
+        self.side_picker.setAccessibleName("Card face")
+        self.side_picker.setExpanding(False)
+        self.side_picker.setDrawBase(False)
+        for face in ("Front", "Back"):
+            self.side_picker.addTab(face)
+        self.side_picker.currentChanged.connect(
+            lambda index: self.change_surface(self.side_picker.tabText(index)) if index >= 0 else None)
+        face_row.addWidget(self.side_picker)
+        self.background_button = self.button(face_row, "Background Colors…", self.edit_background)
+        face_row.addStretch()
+        self.export_button = QToolButton()
+        self.export_button.setObjectName("studioExport")
+        self.export_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self.export_button.setDefaultAction(self.export_action)
+        face_row.addWidget(self.export_button)
+        header_box.addLayout(face_row)
+        center_box.addWidget(header)
         controls = QHBoxLayout()
-        for label, key in (("Grid & safe zone", "grid"), ("Snap to grid", "snap"),
+        for label, key in (("Grid && safe zone", "grid"), ("Snap to grid", "snap"),
                            ("Preview", "preview")):
             check = QCheckBox(label)
             check.toggled.connect(lambda enabled, key=key: self.canvas_option(key, enabled))
             controls.addWidget(check)
         controls.addStretch()
-        controls.addWidget(QLabel("Middle-drag to pan"))
         center_box.addLayout(controls)
         foil_row = QHBoxLayout()
         foil_row.addWidget(QLabel("Foil tilt"))
@@ -165,23 +235,31 @@ class Editor(QMainWindow):
         splitter.setStretchFactor(1, 1)
 
         right = QWidget()
+        right.setObjectName("inspectorPanel")
         right.setMinimumWidth(255)
         right.setMaximumWidth(370)
         right_box = QVBoxLayout(right)
         right_box.setContentsMargins(16, 16, 16, 16)
         self.heading(right_box, "Properties")
         self.details = QLabel()
+        self.details.setObjectName("selectionSummary")
         self.details.setWordWrap(True)
         right_box.addWidget(self.details)
         self.edit_button = self.button(right_box, "Edit Selected Element", self.edit_element)
         self.foil_button = self.button(right_box, "Foil Settings", self.edit_foil)
-        self.alignment = QComboBox()
-        self.alignment.addItems(["Align to card…", "Left", "Horizontal center", "Right",
-                                 "Top", "Vertical center", "Bottom"])
-        self.alignment.activated.connect(self.align)
-        right_box.addWidget(self.alignment)
+        self.heading(right_box, "Align to card")
+        self.alignment_buttons = []
+        for group in (((1, "Left"), (2, "H center"), (3, "Right")),
+                      ((4, "Top"), (5, "V center"), (6, "Bottom"))):
+            row = QHBoxLayout()
+            for index, label in group:
+                button = self.button(row, label, lambda checked=False, i=index: self.align(i))
+                self.alignment_buttons.append(button)
+            right_box.addLayout(row)
         self.heading(right_box, "Layers")
         self.layers = QListWidget()
+        self.layers.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.layers.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.layers.currentItemChanged.connect(self.layer_selected)
         self.layers.itemDoubleClicked.connect(lambda _: self.edit_element())
         right_box.addWidget(self.layers, 1)
@@ -241,6 +319,7 @@ class Editor(QMainWindow):
                 if foil.settings(item)["profile"] != "None":
                     label += " [foil]"
                 row = QListWidgetItem(label)
+                row.setToolTip(label)
                 row.setData(Qt.ItemDataRole.UserRole, item["id"])
                 self.layers.addItem(row)
                 if item["id"] == self.selection:
@@ -254,6 +333,15 @@ class Editor(QMainWindow):
             self.animate_foil.setChecked(False)
         self.undo_action.setEnabled(bool(self.undo_states))
         self.redo_action.setEnabled(bool(self.redo_states))
+        with QSignalBlocker(self.side_picker):
+            self.side_picker.setCurrentIndex(0 if self.side == "front" else 1)
+        code = model.card_code(self.data, self.card)
+        context = f'{code}  /  {self.definition["name"]}'
+        self.workspace_card.setText(context)
+        self.workspace_card.setToolTip(context)
+        self.workspace_mode.setText("SHARED TEMPLATE" if self.template_mode else "CARD")
+        self.background_button.setToolTip(
+            f"Set a solid color or gradient on the {self.side}.")
         dirty = self.data != self.saved
         name = self.path.name if self.path else "Untitled project"
         self.setWindowTitle(f'{"* " if dirty else ""}{name} — DeckArchWizard')
@@ -290,7 +378,8 @@ class Editor(QMainWindow):
         item = self.selected
         self.edit_button.setEnabled(item is not None and not item["locked"])
         self.foil_button.setEnabled(item is not None and not item["locked"])
-        self.alignment.setEnabled(item is not None and not item["locked"])
+        for button in self.alignment_buttons:
+            button.setEnabled(item is not None and not item["locked"])
         self.details.setText(
             f'{item["kind"]}\nX {item["x"]:.2f}   Y {item["y"]:.2f} mm\n'
             f'{item["w"]:.2f} × {item["h"]:.2f} mm   ·   {item["rotation"]:g}°'
@@ -399,6 +488,37 @@ class Editor(QMainWindow):
         preset = self.style_picker.itemData(index)
         self.change(lambda: target.update(preset=preset))
 
+    def background_layer(self):
+        return next((item for item in reversed(self.items)
+                     if item["kind"] == "Background" and item["visible"]), None)
+
+    def edit_background(self):
+        """Edit a surface background without unlocking its decorative layer."""
+        from PySide6.QtGui import QColor
+        existing = self.background_layer()
+        edit = form(self, "Card Background — " + self.side.title(), [
+            ("fill", "Base color (blank = style default)", existing["fill"] if existing else "", None),
+            ("gradient", "Gradient end (blank = solid)", existing["gradient"] if existing else "", None),
+        ])
+        if edit is None:
+            return
+        if any(edit[key] and not QColor(edit[key]).isValid() for key in ("fill", "gradient")):
+            self.error("Choose valid background colors or leave them blank.")
+            return
+        self.set_background(edit["fill"], edit["gradient"])
+
+    def set_background(self, fill, gradient=""):
+        from PySide6.QtGui import QColor
+        if any(value and not QColor(value).isValid() for value in (fill, gradient)):
+            raise ValueError("Invalid background color.")
+        existing = self.background_layer()
+        if existing is not None:
+            return self.change(lambda: self.replace(dict(existing, fill=fill, gradient=gradient)))
+        bounds = card_rect(self.data)
+        item = model.element("Background", 0, 0, bounds.width(), bounds.height(),
+                             fill=fill, gradient=gradient, locked=True, thickness=0, radius=0)
+        return self.change(lambda: self.set_items([item, *self.items]))
+
     def add_card(self):
         def create():
             self.card_id = model.add_card(self.data, self.definition["id"])["id"]
@@ -418,7 +538,13 @@ class Editor(QMainWindow):
                 definition[side] = deepcopy(model.layout(self.card, self.definition, side))
         self.change(lambda: self.data["templates"].append(definition))
 
-    def add_element(self):
+    def add_element_kind(self, kind):
+        self.kind_picker.setCurrentText(kind)
+        settings = create_element_dialog(self, kind, self.definition["fields"], self.data)
+        if settings is not None:
+            self.add_element(settings)
+
+    def add_element(self, settings=None):
         kind = self.kind_picker.currentText()
         bounds = card_rect(self.data)
         width, height = bounds.width(), bounds.height()
@@ -427,9 +553,65 @@ class Editor(QMainWindow):
         elif kind in ("Border", "Frame"):
             item = model.element(kind, width * 0.04, height * 0.04, width * 0.92, height * 0.92)
         else:
-            item = model.element(kind, width * 0.1, height * 0.1, width * 0.8, height * 0.13,
-                                 text="Text" if kind == "Text" else "")
-        self.insert(item, bottom=kind == "Background")
+            sizes = {"Image": (0.65, 0.35), "Icon": (0.18, 0.13),
+                     "Table": (0.8, 0.22), "Repeating": (0.8, 0.22),
+                     "Description": (0.8, 0.18), "Divider": (0.8, 0.025),
+                     "Stat bar": (0.6, 0.055), "Statistic": (0.45, 0.07),
+                     "Shape": (0.45, 0.2), "Card code": (0.45, 0.065)}
+            wf, hf = sizes.get(kind, (0.75, 0.1))
+            w, h = width * wf, height * hf
+            content = {"Text": "Text", "Description": "Description",
+                       "Key-value": "Label: Value", "Statistic": "Stat: 0",
+                       "Table": "Label | Value", "Repeating": "Item 1",
+                       "Stat bar": "50"}.get(kind, "")
+            item = model.element(kind, (width-w)/2, (height-h)/2, w, h, text=content)
+        if settings is None:
+            self.insert(item, bottom=kind == "Background")
+            return
+        self.insert_configured_element(item, settings)
+
+    def insert_configured_element(self, item, settings):
+        """Insert the field, asset and layer as one undoable operation."""
+        source = settings["source"]
+        try:
+            asset = import_image(settings["path"]) if settings.get("path") else None
+        except (OSError, ValueError) as exc:
+            self.error(exc)
+            return False
+        def apply():
+            value = settings["value"]
+            if item["kind"] in ("Shape", "Frame", "Border"):
+                item["shape"] = settings.get("shape", "Rounded rectangle")
+            accent = settings.get("accent", "")
+            if accent:
+                item["stroke" if item["kind"] in ("Shape", "Border", "Frame", "Background", "Divider", "Stat bar") else "color"] = accent
+            if asset is not None:
+                value = model.uid()
+                self.data["assets"][value] = asset
+            if source == "new":
+                kind = settings["field_kind"]
+                value = typed_value(kind, value)
+                if not model.value_valid(kind, value, self.data["assets"]):
+                    raise ValueError("Invalid initial field value.")
+                definition = model.field(settings["name"], kind=kind)
+                self.definition["fields"].append(definition)
+                item["binding"] = definition["id"]
+                item["text"] = ""
+                if self.template_mode:
+                    definition["default"] = value
+                else:
+                    self.card["values"][definition["id"]] = value
+            elif source == "static":
+                item["text"] = str(value)
+            else:
+                if self.element_field(item, source) is None:
+                    raise ValueError("Choose a compatible existing information field.")
+                item["binding"] = source
+                item["text"] = ""
+            self.selection = item["id"]
+            items = [item, *self.items] if item["kind"] == "Background" else [*self.items, item]
+            self.set_items(items)
+        return self.change(apply)
 
     def insert(self, item, bottom=False):
         self.selection = item["id"]
@@ -464,9 +646,8 @@ class Editor(QMainWindow):
                 self.change(lambda: self.set_items(items))
 
     def align(self, index):
-        self.alignment.setCurrentIndex(0)
         item = self.selected
-        if not index or not item or item["locked"]:
+        if index not in range(1, 7) or not item or item["locked"]:
             return
         bounds = card_rect(self.data)
         box = transform(item).mapRect(rect(item))
@@ -500,8 +681,12 @@ class Editor(QMainWindow):
                 ("color", "Text color", None), ("gradient", "Gradient end color", None),
                 ("font", "Font family", None), ("italic", "Italic", None),
             )]
+        if item["kind"] in ("Shape", "Frame", "Border"):
+            specs.append(("shape", "Shape", item.get("shape", "Rounded rectangle"),
+                          {name: name for name in model.SHAPES}))
+        current_value = self.element_content(item)
         specs += [("binding", "Information field", item["binding"], binding),
-                  ("text", "Image" if is_image else "Content", item["text"],
+                  ("text", "Image" if is_image else "Content", current_value,
                    image_choices(self.data) if is_image else "multiline")]
         changes = form(self, f'{item["kind"]} Properties', specs)
         if changes is not None:
@@ -510,7 +695,35 @@ class Editor(QMainWindow):
                    for k in ("fill", "stroke", "color", "gradient")):
                 self.error("Enter a valid color name or hex color.")
                 return
-            self.change(lambda: self.replace(dict(item, **changes)))
+            # A geometry-only edit must not freeze an inherited value or overwrite
+            # a different field when the binding changes.
+            if str(changes["text"]) == str(current_value):
+                changes.pop("text")
+            self.change(lambda: self.apply_element_properties(item, changes))
+
+    def element_field(self, item, binding):
+        is_image = item["kind"] in ("Image", "Icon")
+        return next((f for f in self.definition["fields"]
+                     if f["id"] == binding and (f["kind"] == "image") == is_image), None)
+
+    def element_content(self, item):
+        target = self.element_field(item, item["binding"])
+        if target is None:
+            return item["text"]
+        return target["default"] if self.template_mode else model.field_value(self.card, target)
+
+    def apply_element_properties(self, item, changes):
+        changes = dict(changes)
+        target = self.element_field(item, changes.get("binding", item["binding"]))
+        if target is not None and "text" in changes:
+            value = typed_value(target["kind"], changes.pop("text"))
+            if not model.value_valid(target["kind"], value, self.data["assets"]):
+                raise ValueError("Enter a valid field value.")
+            if self.template_mode:
+                target["default"] = value
+            else:
+                self.card["values"][target["id"]] = value
+        self.replace(dict(item, **changes))
 
     def edit_foil(self):
         item = self.selected
@@ -555,9 +768,13 @@ class Editor(QMainWindow):
 
         def add():
             self.data["assets"][key] = asset
-            item = model.element("Image", text=key)
-            self.selection = item["id"]
-            self.set_items([*self.items, item])
+            selected = self.selected
+            if selected and selected["kind"] in ("Image", "Icon") and not selected["locked"]:
+                self.apply_element_properties(selected, {"text": key})
+            else:
+                item = model.element("Image", text=key)
+                self.selection = item["id"]
+                self.set_items([*self.items, item])
 
         self.change(add)
 
@@ -615,30 +832,26 @@ class Editor(QMainWindow):
         if not fields:
             self.error("Create a field with Edit Fields first.")
             return
-        choices = [f'{field["name"]} [{field["id"][:8]}]' for field in fields]
-        chosen, accepted = QInputDialog.getItem(self, "Card Values", "Field", choices, editable=False)
-        if not accepted:
-            return
-        field = fields[choices.index(chosen)]
-        key, kind = field["id"], field["kind"]
-        options = image_choices(self.data) if kind == "image" else (
-            "multiline" if kind in ("multiline", "key-value") else None)
-        edit = form(self, field["name"], [
-            ("value", "Card value", model.field_value(self.card, field), options),
-            ("inherit", "Use template default", False, None),
-        ])
+        specs = []
+        for field in fields:
+            key, kind = field["id"], field["kind"]
+            options = image_choices(self.data) if kind == "image" else (
+                "multiline" if kind in ("multiline", "key-value") else None)
+            specs.append((key, field["name"], model.field_value(self.card, field), options))
+            specs.append(("inherit_" + key, "Use template default", key not in self.card["values"], None))
+        edit = form(self, "Edit Card Information", specs)
         if edit is None:
             return
-
         def apply():
-            if edit["inherit"]:
-                self.card["values"].pop(key, None)
-                return
-            value = typed_value(kind, edit["value"])
-            if not model.value_valid(kind, value, self.data["assets"]):
-                raise ValueError("Enter a valid field value.")
-            self.card["values"][key] = value
-
+            for field in fields:
+                key, kind = field["id"], field["kind"]
+                value = typed_value(kind, edit[key])
+                if edit["inherit_" + key] and value == model.field_value(self.card, field):
+                    self.card["values"].pop(key, None)
+                else:
+                    if not model.value_valid(kind, value, self.data["assets"]):
+                        raise ValueError("Invalid value: " + field["name"])
+                    self.card["values"][key] = value
         self.change(apply)
 
     def check_card(self):
@@ -703,7 +916,7 @@ class Editor(QMainWindow):
         self.edit_template.setChecked(False)
         self.animate_foil.setChecked(False)
         self.foil_tilt.setValue(0)
-        self.side_picker.setCurrentIndex(0)
+        self.side = "front"
         self.fit()
         self.refresh()
 
@@ -798,19 +1011,62 @@ class Editor(QMainWindow):
 
 
 STYLE = """
-QWidget { background: #242833; color: #e8edf5; font-family: 'Segoe UI'; font-size: 13px; }
-QToolBar { background: #282d39; border-bottom: 1px solid #3a4354; spacing: 7px; padding: 8px; }
-QToolButton, QPushButton, QComboBox, QLineEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox {
-    background: #303746; border: 1px solid #424d60; border-radius: 3px; padding: 5px 8px;
+QWidget { background: #18171d; color: #f0eaf1; font-family: 'Segoe UI'; font-size: 13px; }
+QWidget#studioWorkspace { background: #100f15; }
+QWidget#collectionContent, QWidget#inspectorPanel, QScrollArea#collectionPanel {
+    background: #1d1b24;
 }
-QPushButton:hover, QToolButton:hover { background: #3b465b; border-color: #769aca; }
-QPushButton:disabled, QToolButton:disabled, QComboBox:disabled { color: #8390a1; }
-QLabel[section="true"] { color: #a9c8f2; font-weight: 600; padding-top: 8px; }
-QListWidget { background: #1e222c; border: 1px solid #3b4456; }
+QLabel, QCheckBox { background: transparent; }
+QCheckBox { spacing: 6px; }
+QCheckBox::indicator {
+    width: 12px; height: 12px; border-radius: 3px;
+    background: #17151d; border: 1px solid #877895;
+}
+QCheckBox::indicator:checked { background: #e1bb7c; border: 1px solid #f1d2a0; }
+QCheckBox::indicator:hover, QCheckBox:focus::indicator { border-color: #ffdd9c; }
+QCheckBox::indicator:disabled { background: #27232e; border-color: #544a60; }
+QScrollBar:vertical { background: #19171f; width: 10px; margin: 0; }
+QScrollBar::handle:vertical { background: #655472; min-height: 24px; border-radius: 4px; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: none; }
+QLabel#studioBrand { color: #f4ede2; font-size: 22px; font-weight: 700; padding-top: 3px; }
+QLabel#studioEdition { color: #d8b67c; font-size: 11px; font-weight: 700; padding-bottom: 8px; }
+QLabel[section="true"] { color: #c9bed4; font-weight: 700; padding-top: 7px; }
+QWidget#studioHeader { background: #211d29; border: 1px solid #453852; border-radius: 9px; }
+QLabel#studioCardTitle { color: #f4edf5; font-size: 15px; font-weight: 700; }
+QLabel#studioMode { color: #d8b67c; font-size: 11px; font-weight: 700; }
+QLabel#selectionSummary { background: #17151d; border: 1px solid #40374a; border-radius: 6px; padding: 8px; }
+QToolBar#projectToolbar { background: #19171f; border-bottom: 1px solid #3c3446;
+    spacing: 6px; padding: 7px 10px; }
+QToolButton, QPushButton, QComboBox, QLineEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox {
+    background: #292530; border: 1px solid #51475a; border-radius: 5px; padding: 5px 8px;
+}
+QPushButton:hover, QToolButton:hover { background: #3b3045; border-color: #a08ab3; }
+QPushButton:focus, QToolButton:focus, QLineEdit:focus, QComboBox:focus {
+    border-color: #ebc788;
+}
+QPushButton:disabled, QToolButton:disabled, QComboBox:disabled { color: #9e94aa; }
+QToolButton#studioExport {
+    color: #1b1420; background: #e1bb7c; border: 1px solid #f1d2a0;
+    padding: 6px 10px; font-weight: 700;
+}
+QToolButton#studioExport:hover, QToolButton#studioExport:focus {
+    background: #f2d6a7; border-color: #fff1d5;
+}
+QTabBar#cardFaces::tab {
+    background: #24202e; color: #d4c8de; border: 1px solid #544861;
+    border-radius: 5px; padding: 5px 9px; margin-right: 3px;
+}
+QTabBar#cardFaces::tab:selected {
+    color: #f8e4ba; background: #3c2e45; border-color: #c7a674; font-weight: 700;
+}
+QTabBar#cardFaces::tab:hover { background: #46364e; }
+QTabBar#cardFaces:focus::tab:selected { border-color: #ffdd9c; }
+QListWidget { background: #15131b; border: 1px solid #453a50; border-radius: 6px; }
 QListWidget::item { padding: 6px; }
-QListWidget::item:selected { background: #365784; color: #ffffff; }
-QSplitter::handle { background: #3b4456; width: 1px; }
-QStatusBar { background: #1b2029; color: #b9c7da; }
+QListWidget::item:selected { background: #49365a; color: #fff1df; }
+QSplitter::handle { background: #3d3348; width: 2px; }
+QStatusBar { background: #17151c; color: #c5bacd; }
 """
 
 

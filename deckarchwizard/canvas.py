@@ -2,7 +2,7 @@
 from copy import deepcopy
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QColor, QPainter, QPen, QRadialGradient
 from PySide6.QtWidgets import QWidget
 
 from .render import card_rect, draw, rect, transform
@@ -32,9 +32,19 @@ class Canvas(QWidget):
     def paintEvent(self, event):
         editor = self.editor
         with QPainter(self) as painter:
-            painter.fillRect(self.rect(), QColor("#191c24"))
+            stage = QRadialGradient(self.rect().center(), max(self.width(), self.height()) * 0.64)
+            stage.setColorAt(0, QColor("#302538"))
+            stage.setColorAt(1, QColor("#121017"))
+            painter.fillRect(self.rect(), stage)
             painter.setClipRect(self.rect())
             scale, origin = self.coordinates()
+            bounds = card_rect(editor.data)
+            footprint = QRectF(origin.x(), origin.y(), bounds.width() * scale, bounds.height() * scale)
+            for spread, opacity in ((10, 24), (7, 28), (4, 38), (2, 62)):
+                painter.fillRect(footprint.translated(0, 4).adjusted(-spread, -spread, spread, spread),
+                                 QColor(0, 0, 0, opacity))
+            painter.setPen(QPen(QColor("#806745"), 1))
+            painter.drawRect(footprint.adjusted(-1, -1, 1, 1))
             painter.translate(origin)
             painter.scale(scale, scale)
             painter.save()
@@ -44,7 +54,6 @@ class Canvas(QWidget):
             painter.restore()
             if editor.preview:
                 return
-            bounds = card_rect(editor.data)
             if editor.grid:
                 painter.setPen(QPen(QColor("#799ca878"), 0))
                 for x in range(5, int(bounds.width()), 5):

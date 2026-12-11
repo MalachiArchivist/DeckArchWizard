@@ -101,7 +101,7 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(editor.selected["x"], before)
         editor.redo()
         self.assertGreater(editor.selected["x"], before)
-        editor.side_picker.setCurrentText("Back")
+        editor.side_picker.setCurrentIndex(1)
         self.assertNotIn(layer_id, [layer["id"] for layer in editor.items])
         editor.saved = deepcopy(editor.data)
         editor.close()
@@ -194,3 +194,169 @@ class ProjectTests(unittest.TestCase):
             self.assertEqual(len(re.findall(rb"/Type\s*/Page\b", content)), 4)
             self.assertRegex(content, rb"/MediaBox\s*\[0\s+0\s+612\S*\s+792\S*\s*\]")
 
+
+
+    def test_bound_artwork_assignment_and_undo(self):
+        editor = Editor()
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "art.png"
+                Image.new("RGBA", (8, 8), "red").save(path)
+                key = model.uid()
+                editor.data["assets"][key] = import_image(path)
+                image = next(item for item in editor.items
+                             if item["kind"] == "Image" and item["binding"])
+                editor.select(image["id"])
+                field = next(f for f in editor.definition["fields"]
+                             if f["id"] == image["binding"])
+                before = model.field_value(editor.card, field)
+                self.assertTrue(editor.change(lambda: editor.apply_element_properties(
+                    editor.selected, {"text": key})))
+                self.assertEqual(model.field_value(editor.card, field), key)
+                editor.undo()
+                self.assertEqual(model.field_value(editor.card, field), before)
+                editor.redo()
+                self.assertEqual(model.field_value(editor.card, field), key)
+                editor.edit_template.setChecked(True)
+                editor.select(image["id"])
+                self.assertTrue(editor.change(lambda: editor.apply_element_properties(
+                    editor.selected, {"text": key})))
+                field = next(f for f in editor.definition["fields"]
+                             if f["id"] == image["binding"])
+                self.assertEqual(field["default"], key)
+        finally:
+            editor.saved = deepcopy(editor.data)
+            editor.close()
+
+    def test_direct_alignment_controls(self):
+        editor = Editor()
+        try:
+            editor.kind_picker.setCurrentText("Shape")
+            editor.add_element()
+            self.assertEqual(len(editor.alignment_buttons), 6)
+            editor.alignment_buttons[0].click()
+            self.assertAlmostEqual(editor.selected["x"], 0)
+            editor.alignment_buttons[3].click()
+            self.assertAlmostEqual(editor.selected["y"], 0)
+            editor.toggle_layer("locked")
+            self.assertTrue(all(not button.isEnabled() for button in editor.alignment_buttons))
+        finally:
+            editor.saved = deepcopy(editor.data)
+            editor.close()
+
+
+    def test_bound_text_and_numeric_properties(self):
+        editor = Editor()
+        try:
+            for name, entered, expected in (
+                ("Sources", "Example reference", "Example reference"),
+                ("Measured statistic", "12.5", 12.5),
+            ):
+                field = next(f for f in editor.definition["fields"] if f["name"] == name)
+                item = next(i for i in editor.items if i["binding"] == field["id"])
+                editor.select(item["id"])
+                self.assertTrue(editor.change(lambda: editor.apply_element_properties(
+                    editor.selected, {"text": entered})))
+                self.assertEqual(editor.element_content(editor.selected), expected)
+                self.assertEqual(editor.card["values"][field["id"]], expected)
+                self.assertEqual(editor.selected["text"], item["text"])
+                editor.undo()
+                self.assertEqual(editor.element_content(editor.selected), field["default"])
+                editor.redo()
+                self.assertEqual(editor.element_content(editor.selected), expected)
+        finally:
+            editor.saved = deepcopy(editor.data)
+            editor.close()
+
+    def test_geometry_edit_preserves_inherited_value(self):
+        editor = Editor()
+        try:
+            field = next(f for f in editor.definition["fields"] if f["name"] == "Sources")
+            item = next(i for i in editor.items if i["binding"] == field["id"])
+            editor.select(item["id"])
+            self.assertTrue(editor.change(lambda: editor.apply_element_properties(
+                editor.selected, {"x": 9})))
+            self.assertNotIn(field["id"], editor.card["values"])
+            field["default"] = "New shared reference"
+            self.assertEqual(editor.element_content(editor.selected), "New shared reference")
+        finally:
+            editor.saved = deepcopy(editor.data)
+            editor.close()
+
+
+    def test_guided_stat_creation_is_atomic(self):
+        editor = Editor()
+        try:
+            before = deepcopy(editor.data)
+            editor.kind_picker.setCurrentText("Statistic")
+            editor.add_element({"source": "new", "name": "Defense",
+                                "field_kind": "number", "value": "7", "path": None})
+            field = next(f for f in editor.definition["fields"] if f["name"] == "Defense")
+            self.assertEqual(editor.selected["binding"], field["id"])
+            self.assertEqual(editor.card["values"][field["id"]], 7)
+            editor.undo()
+            self.assertEqual(editor.data, before)
+            editor.redo()
+            self.assertEqual(editor.card["values"][field["id"]], 7)
+        finally:
+            editor.saved = deepcopy(editor.data)
+            editor.close()
+
+    def test_guided_existing_binding_preserves_value(self):
+        editor = Editor()
+        try:
+            field = next(f for f in editor.definition["fields"] if f["name"] == "Sources")
+            editor.card["values"][field["id"]] = "Existing reference"
+            editor.kind_picker.setCurrentText("Text")
+            editor.add_element({"source": field["id"], "name": "", "field_kind": "text",
+                                "value": "", "path": None})
+            self.assertEqual(editor.selected["binding"], field["id"])
+            self.assertEqual(editor.element_content(editor.selected), "Existing reference")
+        finally:
+            editor.saved = deepcopy(editor.data)
+            editor.close()
+
+    def test_starter_template_layouts(self):
+        templates = starters()
+        self.assertEqual(len(templates), 6)
+        self.assertEqual(len({t["name"] for t in templates}), 6)
+        for definition in templates:
+            with self.subTest(template=definition["name"]):
+                data = model.project([definition])
+                model.validate(data)
+                fields = {f["id"] for f in definition["fields"]}
+                for layer in definition["front"]:
+                    self.assertGreaterEqual(layer["x"], 0)
+                    self.assertGreaterEqual(layer["y"], 0)
+                    self.assertLessEqual(layer["x"] + layer["w"], 63.50001)
+                    self.assertLessEqual(layer["y"] + layer["h"], 88.90001)
+                    self.assertTrue(not layer["binding"] or layer["binding"] in fields)
+
+
+    def test_background_colors_and_inheritance(self):
+        editor = Editor()
+        try:
+            original = deepcopy(editor.data)
+            self.assertTrue(editor.set_background("#261c38", "#624075"))
+            self.assertEqual(editor.background_layer()["fill"], "#261c38")
+            self.assertEqual(editor.background_layer()["gradient"], "#624075")
+            self.assertEqual(editor.definition["front"][0]["fill"], "")
+            editor.undo()
+            self.assertEqual(editor.data, original)
+            editor.redo()
+            self.assertEqual(editor.background_layer()["fill"], "#261c38")
+            editor.side_picker.setCurrentIndex(1)
+            self.assertNotEqual(editor.background_layer()["fill"], "#261c38")
+            editor.edit_template.setChecked(True)
+            self.assertTrue(editor.set_background("#142b39"))
+            editor.edit_template.setChecked(False)
+            self.assertEqual(editor.background_layer()["fill"], "#142b39")
+            editor.add_card()
+            self.assertEqual(editor.background_layer()["fill"], "#142b39")
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "background.deckarch"
+                model.save(path, editor.data)
+                self.assertEqual(model.load(path), editor.data)
+        finally:
+            editor.saved = deepcopy(editor.data)
+            editor.close()

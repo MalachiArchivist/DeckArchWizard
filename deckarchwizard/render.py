@@ -4,12 +4,12 @@ import io
 import os
 import tempfile
 from functools import lru_cache
-from math import ceil, hypot, sqrt
+from math import ceil, hypot, sqrt, cos, sin, pi
 from pathlib import Path
 
 from PIL import Image, ImageOps
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QPen, QTransform
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QLinearGradient, QPainter, QPen, QTransform, QPolygonF
 
 from . import foil
 from .model import PRESETS, card_code, field_value, layout
@@ -112,6 +112,39 @@ def decode_image(png):
     return QImage.fromData(base64.b64decode(png), "PNG")
 
 
+def draw_shape(painter, bounds, item):
+    shape = item.get("shape", "Rounded rectangle")
+    if shape in ("Square", "Circle"):
+        side = min(bounds.width(), bounds.height())
+        square = QRectF(0, 0, side, side)
+        square.moveCenter(bounds.center())
+        if shape == "Circle":
+            painter.drawEllipse(square)
+        else:
+            painter.drawRect(square)
+    elif shape == "Rectangle":
+        painter.drawRect(bounds)
+    elif shape == "Ellipse":
+        painter.drawEllipse(bounds)
+    elif shape == "Rounded rectangle":
+        painter.drawRoundedRect(bounds, item["radius"], item["radius"])
+    else:
+        if shape == "Shield":
+            coordinates = [(-1,-1), (1,-1), (1,0.2), (0,1), (-1,0.2)]
+        else:
+            count = {"Triangle": 3, "Diamond": 4, "Pentagon": 5,
+                     "Hexagon": 6, "Star": 10}[shape]
+            coordinates = []
+            for index in range(count):
+                angle = -pi / 2 + 2 * pi * index / count
+                radius = 0.43 if shape == "Star" and index % 2 else 1
+                coordinates.append((cos(angle)*radius, sin(angle)*radius))
+        center = bounds.center()
+        painter.drawPolygon(QPolygonF([QPointF(center.x()+x*bounds.width()/2,
+                                               center.y()+y*bounds.height()/2)
+                                      for x,y in coordinates]))
+
+
 def draw_element(painter, item, data, card, definition, palette, placeholders):
     bounds = rect(item)
     background, panel, accent, ink = palette
@@ -134,7 +167,7 @@ def draw_element(painter, item, data, card, definition, palette, placeholders):
             painter.setBrush(fill)
         else:
             painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawRoundedRect(bounds, item["radius"], item["radius"])
+        draw_shape(painter, bounds, item)
         if kind == "Stat bar":
             try:
                 fraction = min(100, max(0, float(value))) / 100
@@ -163,7 +196,7 @@ def draw_element(painter, item, data, card, definition, palette, placeholders):
     elif definition and value == "" and placeholders:
         value = definition["name"]
     elif definition and kind in ("Key-value", "Statistic") and value != "":
-        value = f'{definition["name"]}  {value}'
+        value = f'{definition["name"]}  {value:g}' if isinstance(value, (int, float)) else f'{definition["name"]}  {value}'
     if value == "":
         return
     if kind in ("Table", "Repeating"):
@@ -178,13 +211,43 @@ def draw_element(painter, item, data, card, definition, palette, placeholders):
     painter.translate(bounds.topLeft())
     painter.scale(0.01, 0.01)
     font = QFont(item["font"])
-    font.setPixelSize(max(1, round(item["size"] * 100)))
     font.setItalic(item["italic"])
+    font.setBold(item.get("bold", False))
+    font.setUnderline(item.get("underline", False))
+    horizontal = {"left": Qt.AlignmentFlag.AlignLeft, "center": Qt.AlignmentFlag.AlignHCenter,
+                  "right": Qt.AlignmentFlag.AlignRight}
+    vertical = {"top": Qt.AlignmentFlag.AlignTop, "middle": Qt.AlignmentFlag.AlignVCenter,
+                "bottom": Qt.AlignmentFlag.AlignBottom}
+    flags = horizontal.get(item.get("text_align"), Qt.AlignmentFlag.AlignHCenter
+                           if kind in ("Image", "Icon") else Qt.AlignmentFlag.AlignLeft)
+    flags |= vertical.get(item.get("vertical_align"), Qt.AlignmentFlag.AlignVCenter
+                          if kind in ("Image", "Icon") else Qt.AlignmentFlag.AlignTop)
+    flags = int(flags | Qt.TextFlag.TextWordWrap)
+    area = QRectF(0, 0, bounds.width() * 100, bounds.height() * 100)
+    text = str(value)
+    font.setPixelSize(fitted_font_size(font, area, text, flags, item))
     painter.setFont(font)
-    flags = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap
-    if kind in ("Image", "Icon"):
-        flags = Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap
-    painter.drawText(QRectF(0, 0, bounds.width() * 100, bounds.height() * 100), int(flags), str(value))
+    painter.drawText(area, flags, text)
+
+
+def fitted_font_size(font, area, text, flags, item):
+    """Find the largest fitting font in hundredths of a millimeter."""
+    high = max(1, round(item["size"] * 100))
+    if item.get("text_fit", "shrink") != "shrink":
+        return high
+    low = min(high, max(1, round(item.get("min_size", 1.4) * 100)))
+    best = low
+    while low <= high:
+        mid = (low + high) // 2
+        font.setPixelSize(mid)
+        metrics = QFontMetricsF(font)
+        measured = metrics.boundingRect(area, flags, text)
+        if measured.width() <= area.width() + 0.01 and measured.height() <= area.height() + 0.01:
+            best = mid
+            low = mid + 1
+        else:
+            high = mid - 1
+    return best
 
 
 def draw_rows(painter, bounds, item, value, panel, stroke, ink, table):

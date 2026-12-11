@@ -1,0 +1,36 @@
+name: Windows assurance
+
+on:
+  push:
+    branches: [main, fix/editor-image-alignment]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Install pinned build dependencies
+        run: python -m pip install -r requirements-build.txt
+      - name: Run editor and project regression tests
+        run: python -B -m unittest discover -s tests -v
+      - name: Check color controls at 125% and 150% Qt scale
+        shell: pwsh
+        run: |
+          foreach ($scale in '1.25', '1.5') {
+            $env:QT_SCALE_FACTOR = $scale
+            python -B -m unittest discover -s tests -p 'test_color_picker_layout.py' -v
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Build and run the extracted portable executable
+        run: python -B packaging/build_windows.py
+      - name: Record candidate SHA-256 (no distribution)
+        run: Get-FileHash -Algorithm SHA256 dist/DeckArchWizard-Windows-x64.zip
