@@ -9,7 +9,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QPen, QTransform, QPolygonF
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QLinearGradient, QPainter, QPen, QTransform, QPolygonF
 
 from . import foil
 from .model import PRESETS, card_code, field_value, layout
@@ -196,7 +196,7 @@ def draw_element(painter, item, data, card, definition, palette, placeholders):
     elif definition and value == "" and placeholders:
         value = definition["name"]
     elif definition and kind in ("Key-value", "Statistic") and value != "":
-        value = f'{definition["name"]}  {value}'
+        value = f'{definition["name"]}  {value:g}' if isinstance(value, (int, float)) else f'{definition["name"]}  {value}'
     if value == "":
         return
     if kind in ("Table", "Repeating"):
@@ -211,13 +211,43 @@ def draw_element(painter, item, data, card, definition, palette, placeholders):
     painter.translate(bounds.topLeft())
     painter.scale(0.01, 0.01)
     font = QFont(item["font"])
-    font.setPixelSize(max(1, round(item["size"] * 100)))
     font.setItalic(item["italic"])
+    font.setBold(item.get("bold", False))
+    font.setUnderline(item.get("underline", False))
+    horizontal = {"left": Qt.AlignmentFlag.AlignLeft, "center": Qt.AlignmentFlag.AlignHCenter,
+                  "right": Qt.AlignmentFlag.AlignRight}
+    vertical = {"top": Qt.AlignmentFlag.AlignTop, "middle": Qt.AlignmentFlag.AlignVCenter,
+                "bottom": Qt.AlignmentFlag.AlignBottom}
+    flags = horizontal.get(item.get("text_align"), Qt.AlignmentFlag.AlignHCenter
+                           if kind in ("Image", "Icon") else Qt.AlignmentFlag.AlignLeft)
+    flags |= vertical.get(item.get("vertical_align"), Qt.AlignmentFlag.AlignVCenter
+                          if kind in ("Image", "Icon") else Qt.AlignmentFlag.AlignTop)
+    flags = int(flags | Qt.TextFlag.TextWordWrap)
+    area = QRectF(0, 0, bounds.width() * 100, bounds.height() * 100)
+    text = str(value)
+    font.setPixelSize(fitted_font_size(font, area, text, flags, item))
     painter.setFont(font)
-    flags = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap
-    if kind in ("Image", "Icon"):
-        flags = Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap
-    painter.drawText(QRectF(0, 0, bounds.width() * 100, bounds.height() * 100), int(flags), str(value))
+    painter.drawText(area, flags, text)
+
+
+def fitted_font_size(font, area, text, flags, item):
+    """Find the largest fitting font in hundredths of a millimeter."""
+    high = max(1, round(item["size"] * 100))
+    if item.get("text_fit", "shrink") != "shrink":
+        return high
+    low = min(high, max(1, round(item.get("min_size", 1.4) * 100)))
+    best = low
+    while low <= high:
+        mid = (low + high) // 2
+        font.setPixelSize(mid)
+        metrics = QFontMetricsF(font)
+        measured = metrics.boundingRect(area, flags, text)
+        if measured.width() <= area.width() + 0.01 and measured.height() <= area.height() + 0.01:
+            best = mid
+            low = mid + 1
+        else:
+            high = mid - 1
+    return best
 
 
 def draw_rows(painter, bounds, item, value, panel, stroke, ink, table):
