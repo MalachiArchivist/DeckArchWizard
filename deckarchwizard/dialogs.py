@@ -28,7 +28,8 @@ def form(parent, title, specifications):
             widget.setCurrentIndex(max(0, widget.findData(value)))
             read = widget.currentData
         elif key in ("fill", "stroke", "color", "gradient"):
-            widget = QLabel()
+            # A QLabel reports its text height, not its child controls’ height.
+            widget = QWidget()
             row = QHBoxLayout(widget)
             row.setContentsMargins(0, 0, 0, 0)
             entry = QLineEdit(value)
