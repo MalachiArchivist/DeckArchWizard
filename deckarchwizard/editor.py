@@ -43,7 +43,7 @@ class Editor(QMainWindow):
         self.preview = False
         self.grid = self.preferences.grid
         self.snap = self.preferences.snap
-        self.resize(1290, 850)
+        self.resize(1440, 900)
         self.canvas = Canvas(self)
         self.foil_timer = QTimer(self, interval=40)
         self.foil_timer.timeout.connect(self.canvas.update)
@@ -119,11 +119,12 @@ class Editor(QMainWindow):
         left.setObjectName("collectionContent")
         sidebar.setWidgetResizable(True)
         sidebar.setFrameShape(QScrollArea.Shape.NoFrame)
-        sidebar.setMinimumWidth(230)
-        sidebar.setMaximumWidth(320)
+        sidebar.setMinimumWidth(218)
+        sidebar.setMaximumWidth(300)
         sidebar.setWidget(left)
         left_box = QVBoxLayout(left)
-        left_box.setContentsMargins(16, 16, 16, 16)
+        left_box.setContentsMargins(14, 18, 14, 14)
+        left_box.setSpacing(5)
         brand = QLabel("DeckArchWizard")
         brand.setObjectName("studioBrand")
         left_box.addWidget(brand)
@@ -165,6 +166,7 @@ class Editor(QMainWindow):
                 action = submenu.addAction(kind)
                 action.triggered.connect(lambda checked=False, k=kind: self.add_element_kind(k))
         palette_button = QPushButton("Add element…")
+        palette_button.setObjectName("studioPrimary")
         palette_button.setMenu(self.element_menu)
         left_box.addWidget(palette_button)
         for group in (("Text", "Image"), ("Statistic", "Shape")):
@@ -182,7 +184,7 @@ class Editor(QMainWindow):
         center = QWidget()
         center.setObjectName("studioWorkspace")
         center_box = QVBoxLayout(center)
-        center_box.setContentsMargins(12, 10, 12, 10)
+        center_box.setContentsMargins(18, 12, 18, 14)
         center_box.setSpacing(8)
         header = QWidget()
         header.setObjectName("studioHeader")
@@ -251,16 +253,18 @@ class Editor(QMainWindow):
 
         right = QWidget()
         right.setObjectName("inspectorPanel")
-        right.setMinimumWidth(255)
-        right.setMaximumWidth(370)
+        right.setMinimumWidth(260)
+        right.setMaximumWidth(360)
         right_box = QVBoxLayout(right)
-        right_box.setContentsMargins(16, 16, 16, 16)
+        right_box.setContentsMargins(14, 18, 14, 14)
+        right_box.setSpacing(5)
         self.heading(right_box, "Properties")
         self.details = QLabel()
         self.details.setObjectName("selectionSummary")
         self.details.setWordWrap(True)
         right_box.addWidget(self.details)
         self.edit_button = self.button(right_box, "Edit Selected Element", self.edit_element)
+        self.edit_button.setObjectName("studioPrimary")
         self.foil_button = self.button(right_box, "Foil Settings", self.edit_foil)
         self.heading(right_box, "Align to card")
         self.alignment_buttons = []
@@ -290,6 +294,11 @@ class Editor(QMainWindow):
             right_box.addLayout(row)
         self.button(right_box, "Check Card", self.check_card)
         splitter.addWidget(right)
+        splitter.setCollapsible(0, False)
+        splitter.setCollapsible(2, False)
+        splitter.setStretchFactor(0, 0)
+        splitter.setStretchFactor(2, 0)
+        splitter.setSizes([250, 900, 290])
 
     @staticmethod
     def heading(layout, label):
