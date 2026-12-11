@@ -113,6 +113,35 @@ QListWidget::item { padding: 6px; }
 QListWidget::item:selected { background: $selected; color: $selected_ink; }
 QSplitter::handle { background: $splitter; width: 2px; }
 QStatusBar { background: $status; color: $status_ink; }
+/* Studio surfaces: preserve palette roles across all three themes. */
+QWidget#studioHeader { border: 0; border-bottom: 1px solid $header_border; border-radius: 0; }
+QLabel#studioBrand { font-size: 20px; letter-spacing: 0; }
+QLabel[section="true"] { font-size: 11px; padding-top: 13px; padding-bottom: 3px; color: $accent_text; }
+QWidget#collectionContent QPushButton, QWidget#inspectorPanel QPushButton {
+    text-align: left; background: transparent; border: 1px solid transparent;
+    border-radius: 6px; padding: 7px 9px;
+}
+QWidget#collectionContent QPushButton:hover, QWidget#inspectorPanel QPushButton:hover {
+    background: $hover; border-color: $hover_border;
+}
+QWidget#collectionContent QPushButton:focus, QWidget#inspectorPanel QPushButton:focus {
+    border-color: $focus;
+}
+QWidget#collectionContent QPushButton:disabled, QWidget#inspectorPanel QPushButton:disabled {
+    color: $disabled_text;
+}
+QToolBar#projectToolbar QToolButton { background: transparent; border-color: transparent; padding: 7px 9px; }
+QToolBar#projectToolbar QToolButton:hover { background: $hover; border-color: $hover_border; }
+QToolBar#projectToolbar QToolButton:focus { border-color: $focus; }
+QListWidget { border: 0; border-radius: 5px; }
+QListWidget::item { padding: 8px; border-bottom: 1px solid $list_border; }
+QListWidget::item:hover:!selected { background: $hover; }
+QLabel#selectionSummary { border: 0; padding: 11px; }
+QSplitter::handle { width: 3px; }
+QPushButton#studioPrimary { background: $accent; color: $accent_ink; font-weight: 700; border: 1px solid $accent_edge; }
+QPushButton#studioPrimary:hover, QPushButton#studioPrimary:focus { background: $accent_hover; border-color: $accent_focus; }
+QPushButton#studioPrimary:disabled { background: $disabled_surface; color: $disabled_text; border-color: $disabled_border; }
+
 """)
 
 
