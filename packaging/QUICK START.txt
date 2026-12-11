@@ -7,9 +7,10 @@ GET STARTED
 3. Choose a template in the left sidebar. Use Blank Custom to build your own layout.
 4. Choose Collection & Format to name your deck and set card dimensions and codes.
 5. Use Edit Card Values for each card's content and Add Card to grow your deck.
-6. Use Import Image to bring in artwork. To fill a template's image slot, select
-   the imported image in Edit Card Values and remove the extra image layer if unused.
-7. Use Front and Back to edit either side. Toggle Preview to see the final card.
+6. Select the template's Image layer, then use Import Image to fill that slot.
+   With no unlocked Image or Icon layer selected, Import Image adds a new layer.
+7. Select Front or Back, then Background Colors… to set a solid color or
+   gradient for that side. Toggle Preview to see the final card.
 8. Save your deck as a .deckarch project. Use Export PNG for a shareable image.
 9. To add foil, select an unlocked layer and choose Foil Settings. Try the tilt
    slider or Animate. Export PNG can make a separate grayscale foil mask.

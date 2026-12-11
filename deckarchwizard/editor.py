@@ -8,7 +8,7 @@ from PySide6.QtCore import QPointF, QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout,
     QHBoxLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem, QMainWindow,
-    QMessageBox, QPushButton, QSlider, QSplitter, QToolBar, QVBoxLayout, QWidget, QMenu)
+    QMessageBox, QPushButton, QScrollArea, QSlider, QSplitter, QToolBar, QVBoxLayout, QWidget, QMenu)
 
 from . import foil, model
 from .canvas import Canvas
@@ -96,8 +96,12 @@ class Editor(QMainWindow):
         splitter = QSplitter()
         self.setCentralWidget(splitter)
         left = QWidget()
-        left.setMinimumWidth(230)
-        left.setMaximumWidth(320)
+        sidebar = QScrollArea()
+        sidebar.setWidgetResizable(True)
+        sidebar.setFrameShape(QScrollArea.Shape.NoFrame)
+        sidebar.setMinimumWidth(230)
+        sidebar.setMaximumWidth(320)
+        sidebar.setWidget(left)
         left_box = QVBoxLayout(left)
         left_box.setContentsMargins(16, 16, 16, 16)
         self.heading(left_box, "Collection")
@@ -120,10 +124,11 @@ class Editor(QMainWindow):
         self.side_picker.addItems(["Front", "Back"])
         self.side_picker.currentTextChanged.connect(self.change_surface)
         left_box.addWidget(self.side_picker)
+        background = self.button(left_box, "Background Colors…", self.edit_background)
+        background.setToolTip("Set a solid color or gradient on the selected side.")
         self.style_picker = QComboBox()
         self.style_picker.activated.connect(self.apply_style)
         left_box.addWidget(self.style_picker)
-        self.button(left_box, "Card Background…", self.edit_background)
         self.heading(left_box, "Elements & Fields")
         self.kind_picker = QComboBox()
         self.kind_picker.addItems(model.KINDS)
@@ -152,7 +157,7 @@ class Editor(QMainWindow):
         self.button(left_box, "Edit Card Values", self.edit_values)
         self.button(left_box, "Import Image", self.add_image)
         left_box.addStretch()
-        splitter.addWidget(left)
+        splitter.addWidget(sidebar)
 
         center = QWidget()
         center_box = QVBoxLayout(center)

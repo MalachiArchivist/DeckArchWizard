@@ -16,6 +16,7 @@ For a fresh Python 3.12 environment, install dependencies with `python -m pip in
 ## Editor
 
 - Select Scientific Reference, Fantasy Collectible, or Blank Custom. Add Card creates another card using the selected card’s template.
+- In **Surface & Style**, choose **Front** or **Back**, then **Background Colors…**. Set the base color and optionally a gradient end color; leave the gradient blank for a solid background. This edits the current card unless **Edit shared template** is on.
 - Edit Fields defines reusable slots. Edit Card Values changes the selected card. Import Image embeds artwork into the selected unlocked Image or Icon layer; if no such layer is selected, it creates a new image layer. Bound images update the card's field value, or the field default in shared-template mode. Choose existing embedded artwork in element properties.
 - Use the canvas to move a layer or drag its lower-right handle to resize it. Double-click a layer to edit its properties. Middle-drag to pan and use Fit to recenter the canvas. Positions and dimensions use millimeters. The six alignment buttons align the selected unlocked layer to the card edges or center. Table content uses one row per line and a pipe between cells. Repeating panels use one entry per line. Stat bars use a range of 0–100.
 - Save Layout as Template creates a reusable project template. Edit shared template exposes the base layers, so cards continue to inherit edits except where they specify overrides. Field names can change while their IDs and card values stay stable.
@@ -46,3 +47,10 @@ On Windows x64, install the build dependencies and generate the portable release
 
 The build verifies the bundled executable and creates `dist/DeckArchWizard-Windows-x64.zip`. Extract the ZIP or copy the entire `dist/DeckArchWizard` folder to a USB drive. Launch `DeckArchWizard.exe` with its `_internal` folder alongside it. The bundle includes a quick-start guide and third-party notices and sources.
 
+## Windows candidate checks
+
+The Windows assurance job runs the regression suite, checks color controls at
+multiple Qt display scales, builds the ZIP, and smoke-tests the executable
+after extraction. It reports a hash but does not publish a ZIP or create a release.
+For a manual check before distribution, open the extracted Windows build,
+change each side’s background, then save, reopen, and export a sample card.

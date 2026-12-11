@@ -7,7 +7,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QApplication, QColorDialog, QDialog, QLineEdit, QPushButton
+from PySide6.QtWidgets import QApplication, QColorDialog, QDialog, QLineEdit, QPushButton, QScrollArea
 
 from deckarchwizard.editor import Editor, STYLE
 
@@ -59,10 +59,19 @@ class ColorPickerLayoutTests(unittest.TestCase):
             action()
 
     def test_front_and_back_background_color_controls(self):
+        self.editor.resize(1100, 460)
+        self.editor.show()
+        self.app.processEvents()
+        sidebar = self.editor.findChild(QScrollArea)
+        self.assertGreater(sidebar.verticalScrollBar().maximum(), 0)
+        background = next(button for button in sidebar.findChildren(QPushButton)
+                          if button.text() == "Background Colors…")
+        sidebar.ensureWidgetVisible(background)
+        self.assertTrue(background.isVisibleTo(sidebar.viewport()))
         for side in ("front", "back"):
             with self.subTest(side=side):
-                self.editor.side = side
-                self.check_dialog(self.editor.edit_background, 2)
+                self.editor.side_picker.setCurrentText(side.title())
+                self.check_dialog(background.click, 2)
                 self.assertEqual(self.editor.background_layer()["fill"], "#245a8c")
                 self.assertEqual(self.editor.background_layer()["gradient"], "#245a8c")
 
