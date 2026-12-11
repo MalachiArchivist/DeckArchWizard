@@ -15,6 +15,9 @@ For a fresh Python 3.12 environment, install dependencies with `python -m pip in
 
 ## Editor
 
+- The **Cards** tab contains collection, template, and card-style controls. Switch
+  to **Elements** for fields, artwork import, and adding layers.
+
 - Select Scientific Reference, Fantasy Collectible, or Blank Custom. Add Card creates another card using the selected card’s template.
 - Above the canvas, use the **Front** and **Back** tabs, then **Background Colors…**. The header shows the current card and template, and **Export PNG** is beside the face controls. Set the base color and optionally a gradient end color; leave the gradient blank for a solid background. This edits the current card unless **Edit shared template** is on.
 - Edit Fields defines reusable slots. Edit Card Values changes the selected card. Import Image embeds artwork into the selected unlocked Image or Icon layer; if no such layer is selected, it creates a new image layer. Bound images update the card's field value, or the field default in shared-template mode. Choose existing embedded artwork in element properties.

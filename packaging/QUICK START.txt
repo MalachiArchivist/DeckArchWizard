@@ -4,10 +4,10 @@ GET STARTED
 
 1. Extract the entire ZIP or copy the entire DeckArchWizard folder to your USB drive.
 2. Open DeckArchWizard.exe inside that folder. Keep the _internal folder alongside it.
-3. Choose a template in the left sidebar. Use Blank Custom to build your own layout.
+3. Choose a template in the Cards tab. Use Blank Custom to build your own layout.
 4. Choose Collection & Format to name your deck and set card dimensions and codes.
-5. Use Edit Card Values for each card's content and Add Card to grow your deck.
-6. Select the template's Image layer, then use Import Image to fill that slot.
+5. Add Card is in Cards. Switch to Elements and use Edit Card Values for content.
+6. Select the template's Image layer, then use Elements > Import Image.
    With no unlocked Image or Icon layer selected, Import Image adds a new layer.
 7. Above the canvas, choose the Front or Back tab, then Background Colors…
    to set a solid color or gradient for that side. Toggle Preview to see the

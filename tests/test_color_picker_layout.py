@@ -5,10 +5,10 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QColorDialog, QDialog, QLineEdit, QPushButton, QScrollArea
+from PySide6.QtWidgets import QApplication, QColorDialog, QDialog, QLineEdit, QPushButton, QScrollArea, QTabWidget
 
 from deckarchwizard.editor import Editor, STYLE
 
@@ -63,10 +63,10 @@ class ColorPickerLayoutTests(unittest.TestCase):
         self.editor.resize(1100, 460)
         self.editor.show()
         self.app.processEvents()
-        sidebar = self.editor.findChild(QScrollArea)
-        self.assertGreater(sidebar.verticalScrollBar().maximum(), 0)
         background = self.editor.background_button
         self.assertTrue(background.isVisibleTo(self.editor))
+        position = background.mapTo(self.editor, QPoint())
+        self.assertTrue(self.editor.rect().contains(QRect(position, background.size())))
         for index, side in enumerate(("front", "back")):
             with self.subTest(side=side):
                 self.editor.side_picker.setCurrentIndex(index)
@@ -74,6 +74,25 @@ class ColorPickerLayoutTests(unittest.TestCase):
                 self.check_dialog(background.click, 2)
                 self.assertEqual(self.editor.background_layer()["fill"], "#245a8c")
                 self.assertEqual(self.editor.background_layer()["gradient"], "#245a8c")
+
+    def test_cards_and_elements_controls_are_reachable_in_a_short_window(self):
+        self.editor.resize(1100, 460)
+        self.editor.show()
+        sidebar = self.editor.findChild(QScrollArea, "collectionPanel")
+        tabs = sidebar.findChild(QTabWidget, "studioTools")
+        self.assertEqual([tabs.tabText(i) for i in range(tabs.count())], ["Cards", "Elements"])
+        for index, label in ((0, "Save Layout as Template"), (1, "Import Image")):
+            with self.subTest(tab=tabs.tabText(index)):
+                tabs.setCurrentIndex(index)
+                self.app.processEvents()
+                control = next(button for button in tabs.currentWidget().findChildren(QPushButton)
+                               if button.text() == label)
+                sidebar.ensureWidgetVisible(control, 0, 0)
+                self.app.processEvents()
+                viewport = sidebar.viewport()
+                position = control.mapTo(viewport, QPoint())
+                self.assertTrue(control.isVisibleTo(viewport))
+                self.assertTrue(viewport.rect().contains(QRect(position, control.size())))
 
     def test_studio_actions_are_visible_and_keyboard_face_switch_is_read_only(self):
         self.editor.resize(960, 620)
