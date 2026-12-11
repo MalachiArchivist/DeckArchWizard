@@ -8,7 +8,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QColorDialog, QDialog, QLineEdit, QPushButton, QScrollArea, QTabWidget
+from PySide6.QtWidgets import (QApplication, QColorDialog, QDialog, QFileDialog,
+                               QInputDialog, QLineEdit, QPushButton, QScrollArea, QTabWidget)
 
 from deckarchwizard.editor import Editor, STYLE
 
@@ -81,18 +82,29 @@ class ColorPickerLayoutTests(unittest.TestCase):
         sidebar = self.editor.findChild(QScrollArea, "collectionPanel")
         tabs = sidebar.findChild(QTabWidget, "studioTools")
         self.assertEqual([tabs.tabText(i) for i in range(tabs.count())], ["Cards", "Elements"])
-        for index, label in ((0, "Save Layout as Template"), (1, "Import Image")):
+        actions = ((0, "Save Layout as Template", QInputDialog, "getText", ("", False)),
+                   (1, "Import Image", QFileDialog, "getOpenFileName", ("", "")))
+        for index, label, dialog, method, cancel in actions:
             with self.subTest(tab=tabs.tabText(index)):
                 tabs.setCurrentIndex(index)
                 self.app.processEvents()
                 control = next(button for button in tabs.currentWidget().findChildren(QPushButton)
                                if button.text() == label)
-                sidebar.ensureWidgetVisible(control, 0, 0)
-                self.app.processEvents()
                 viewport = sidebar.viewport()
-                position = control.mapTo(viewport, QPoint())
+                # Scroll to the actual click point. Some styles include focus
+                # or border pixels just outside the viewport at the edge.
+                position = control.mapTo(sidebar.widget(), control.rect().center())
+                sidebar.ensureVisible(position.x(), position.y(), 12, 12)
+                self.app.processEvents()
+                point = control.mapTo(self.editor, control.rect().center())
                 self.assertTrue(control.isVisibleTo(viewport))
-                self.assertTrue(viewport.rect().contains(QRect(position, control.size())))
+                self.assertTrue(viewport.rect().contains(viewport.mapFrom(self.editor, point)))
+                self.assertIs(self.editor.childAt(point), control)
+                # Route the click through the window so a clipped/covered
+                # button cannot pass just because QWidget.click() was called.
+                with patch.object(dialog, method, return_value=cancel) as opened:
+                    QTest.mouseClick(self.editor.windowHandle(), Qt.MouseButton.LeftButton, pos=point)
+                    opened.assert_called_once()
 
     def test_studio_actions_are_visible_and_keyboard_face_switch_is_read_only(self):
         self.editor.resize(960, 620)
