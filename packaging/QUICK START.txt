@@ -9,8 +9,9 @@ GET STARTED
 5. Use Edit Card Values for each card's content and Add Card to grow your deck.
 6. Select the template's Image layer, then use Import Image to fill that slot.
    With no unlocked Image or Icon layer selected, Import Image adds a new layer.
-7. Select Front or Back, then Background Colors… to set a solid color or
-   gradient for that side. Toggle Preview to see the final card.
+7. Above the canvas, choose the Front or Back tab, then Background Colors…
+   to set a solid color or gradient for that side. Toggle Preview to see the
+   final card.
 8. Save your deck as a .deckarch project. Use Export PNG for a shareable image.
 9. To add foil, select an unlocked layer and choose Foil Settings. Try the tilt
    slider or Animate. Export PNG can make a separate grayscale foil mask.

@@ -7,6 +7,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QColorDialog, QDialog, QLineEdit, QPushButton, QScrollArea
 
 from deckarchwizard.editor import Editor, STYLE
@@ -64,16 +65,38 @@ class ColorPickerLayoutTests(unittest.TestCase):
         self.app.processEvents()
         sidebar = self.editor.findChild(QScrollArea)
         self.assertGreater(sidebar.verticalScrollBar().maximum(), 0)
-        background = next(button for button in sidebar.findChildren(QPushButton)
-                          if button.text() == "Background Colors…")
-        sidebar.ensureWidgetVisible(background)
-        self.assertTrue(background.isVisibleTo(sidebar.viewport()))
-        for side in ("front", "back"):
+        background = self.editor.background_button
+        self.assertTrue(background.isVisibleTo(self.editor))
+        for index, side in enumerate(("front", "back")):
             with self.subTest(side=side):
-                self.editor.side_picker.setCurrentText(side.title())
+                self.editor.side_picker.setCurrentIndex(index)
+                self.assertEqual(self.editor.side, side)
                 self.check_dialog(background.click, 2)
                 self.assertEqual(self.editor.background_layer()["fill"], "#245a8c")
                 self.assertEqual(self.editor.background_layer()["gradient"], "#245a8c")
+
+    def test_studio_actions_are_visible_and_keyboard_face_switch_is_read_only(self):
+        self.editor.resize(960, 620)
+        self.editor.show()
+        self.app.processEvents()
+        tabs = self.editor.side_picker
+        snapshot = self.editor.data
+        with patch.object(self.editor, "refresh", wraps=self.editor.refresh) as refresh:
+            tabs.setFocus()
+            QTest.keyClick(tabs, Qt.Key.Key_Right)
+            self.assertEqual(tabs.currentIndex(), 1)
+            self.assertEqual(self.editor.side, "back")
+            refresh.assert_called_once()
+        self.assertIs(self.editor.data, snapshot)
+        self.assertEqual(self.editor.data, self.editor.saved)
+        self.assertFalse(self.editor.undo_states)
+        self.assertIn("back", self.editor.background_button.toolTip())
+        self.assertIn("Scientific Reference", self.editor.workspace_card.text())
+        self.assertTrue(self.editor.export_button.isVisibleTo(self.editor))
+        self.assertIs(self.editor.export_button.defaultAction(), self.editor.export_action)
+        self.assertEqual(self.editor.export_action.shortcut().toString(), "Ctrl+E")
+        self.editor.change_surface("Front")
+        self.assertEqual(tabs.currentIndex(), 0)
 
     def test_element_color_controls(self):
         self.editor.selection = next(item["id"] for item in self.editor.items if not item["locked"])
