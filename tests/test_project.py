@@ -331,3 +331,32 @@ class ProjectTests(unittest.TestCase):
                     self.assertLessEqual(layer["x"] + layer["w"], 63.50001)
                     self.assertLessEqual(layer["y"] + layer["h"], 88.90001)
                     self.assertTrue(not layer["binding"] or layer["binding"] in fields)
+
+
+    def test_background_colors_and_inheritance(self):
+        editor = Editor()
+        try:
+            original = deepcopy(editor.data)
+            self.assertTrue(editor.set_background("#261c38", "#624075"))
+            self.assertEqual(editor.background_layer()["fill"], "#261c38")
+            self.assertEqual(editor.background_layer()["gradient"], "#624075")
+            self.assertEqual(editor.definition["front"][0]["fill"], "")
+            editor.undo()
+            self.assertEqual(editor.data, original)
+            editor.redo()
+            self.assertEqual(editor.background_layer()["fill"], "#261c38")
+            editor.side_picker.setCurrentText("Back")
+            self.assertNotEqual(editor.background_layer()["fill"], "#261c38")
+            editor.edit_template.setChecked(True)
+            self.assertTrue(editor.set_background("#142b39"))
+            editor.edit_template.setChecked(False)
+            self.assertEqual(editor.background_layer()["fill"], "#142b39")
+            editor.add_card()
+            self.assertEqual(editor.background_layer()["fill"], "#142b39")
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "background.deckarch"
+                model.save(path, editor.data)
+                self.assertEqual(model.load(path), editor.data)
+        finally:
+            editor.saved = deepcopy(editor.data)
+            editor.close()
