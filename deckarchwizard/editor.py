@@ -9,7 +9,7 @@ from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout,
     QHBoxLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem, QMainWindow,
     QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider, QSplitter, QTabBar,
-    QToolBar, QToolButton, QVBoxLayout, QWidget, QMenu)
+    QToolBar, QToolButton, QVBoxLayout, QWidget, QMenu, QTabWidget, QStyle)
 
 from . import foil, model
 from .appearance import APPEARANCES, STYLE, Preferences, user_settings
@@ -74,6 +74,8 @@ class Editor(QMainWindow):
         toolbar.setObjectName("projectToolbar")
         toolbar.setMovable(False)
         self.addToolBar(toolbar)
+        toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        icons = {'New': QStyle.StandardPixmap.SP_FileIcon, 'Open': QStyle.StandardPixmap.SP_DialogOpenButton, 'Save': QStyle.StandardPixmap.SP_DialogSaveButton, 'Save As': QStyle.StandardPixmap.SP_DialogSaveButton, 'Undo': QStyle.StandardPixmap.SP_ArrowBack, 'Redo': QStyle.StandardPixmap.SP_ArrowForward}
         for name, key, callback in (
             ("New", "Ctrl+N", self.new), ("Open", "Ctrl+O", self.open),
             ("Save", "Ctrl+S", self.save), ("Save As", "Ctrl+Shift+S", self.save_as),
@@ -82,6 +84,8 @@ class Editor(QMainWindow):
             ("Print…", "Ctrl+P", self.print_native), ("Save PDF…", "Ctrl+Shift+P", self.print_cards),
         ):
             action = QAction(name, self)
+            if name in icons:
+                action.setIcon(self.style().standardIcon(icons[name]))
             action.setShortcut(QKeySequence(key))
             action.triggered.connect(callback)
             if name == "Export PNG":
@@ -131,26 +135,40 @@ class Editor(QMainWindow):
         edition = QLabel("CARD DESIGN STUDIO")
         edition.setObjectName("studioEdition")
         left_box.addWidget(edition)
-        self.heading(left_box, "Collection")
+        pages = QTabWidget()
+        pages.setObjectName("studioTools")
+        left_box.addWidget(pages, 1)
+        collection = QWidget()
+        collection.setObjectName("studioToolPage")
+        collection_box = QVBoxLayout(collection)
+        collection_box.setContentsMargins(8, 12, 8, 8)
+        pages.addTab(collection, "Cards")
+        self.heading(collection_box, "Collection")
         self.card_picker = QComboBox()
         self.card_picker.currentIndexChanged.connect(self.change_card)
-        left_box.addWidget(self.card_picker)
-        self.button(left_box, "Add Card", self.add_card)
-        self.button(left_box, "Card Details", self.card_details)
-        self.button(left_box, "Collection && Format", self.collection_details)
-        self.heading(left_box, "Template")
+        collection_box.addWidget(self.card_picker)
+        self.button(collection_box, "Add Card", self.add_card)
+        self.button(collection_box, "Card Details", self.card_details)
+        self.button(collection_box, "Collection && Format", self.collection_details)
+        self.heading(collection_box, "Template")
         self.template_picker = QComboBox()
         self.template_picker.activated.connect(self.apply_template)
-        left_box.addWidget(self.template_picker)
-        self.button(left_box, "Save Layout as Template", self.save_template)
+        collection_box.addWidget(self.template_picker)
+        self.button(collection_box, "Save Layout as Template", self.save_template)
         self.edit_template = QCheckBox("Edit shared template")
         self.edit_template.toggled.connect(self.set_template_mode)
-        left_box.addWidget(self.edit_template)
-        self.heading(left_box, "Card Style")
+        collection_box.addWidget(self.edit_template)
+        self.heading(collection_box, "Card Style")
         self.style_picker = QComboBox()
         self.style_picker.activated.connect(self.apply_style)
-        left_box.addWidget(self.style_picker)
-        self.heading(left_box, "Elements & Fields")
+        collection_box.addWidget(self.style_picker)
+        collection_box.addStretch()
+        elements = QWidget()
+        elements.setObjectName("studioToolPage")
+        elements_box = QVBoxLayout(elements)
+        elements_box.setContentsMargins(8, 12, 8, 8)
+        pages.addTab(elements, "Elements")
+        self.heading(elements_box, "Elements & Fields")
         self.kind_picker = QComboBox()
         self.kind_picker.addItems(model.KINDS)
         self.kind_picker.hide()
@@ -168,17 +186,17 @@ class Editor(QMainWindow):
         palette_button = QPushButton("Add element…")
         palette_button.setObjectName("studioPrimary")
         palette_button.setMenu(self.element_menu)
-        left_box.addWidget(palette_button)
+        elements_box.addWidget(palette_button)
         for group in (("Text", "Image"), ("Statistic", "Shape")):
             row = QHBoxLayout()
             for kind in group:
                 self.button(row, "+ " + kind,
                             lambda checked=False, k=kind: self.add_element_kind(k))
-            left_box.addLayout(row)
-        self.button(left_box, "Edit Fields", self.edit_fields)
-        self.button(left_box, "Edit Card Values", self.edit_values)
-        self.button(left_box, "Import Image", self.add_image)
-        left_box.addStretch()
+            elements_box.addLayout(row)
+        self.button(elements_box, "Edit Fields", self.edit_fields)
+        self.button(elements_box, "Edit Card Values", self.edit_values)
+        self.button(elements_box, "Import Image", self.add_image)
+        elements_box.addStretch()
         splitter.addWidget(sidebar)
 
         center = QWidget()
@@ -221,6 +239,11 @@ class Editor(QMainWindow):
         face_row.addWidget(self.export_button)
         header_box.addLayout(face_row)
         center_box.addWidget(header)
+        viewbar = QWidget()
+        viewbar.setObjectName('studioViewbar')
+        viewbox = QVBoxLayout(viewbar)
+        viewbox.setContentsMargins(10, 5, 10, 5)
+        viewbox.setSpacing(4)
         controls = QHBoxLayout()
         self.workspace_checks = {}
         for label, key in (("Grid && safe zone", "grid"), ("Snap to grid", "snap"),
@@ -231,7 +254,7 @@ class Editor(QMainWindow):
             self.workspace_checks[key] = check
             controls.addWidget(check)
         controls.addStretch()
-        center_box.addLayout(controls)
+        viewbox.addLayout(controls)
         foil_row = QHBoxLayout()
         foil_row.addWidget(QLabel("Foil tilt"))
         self.foil_tilt = QSlider(Qt.Orientation.Horizontal)
@@ -245,7 +268,8 @@ class Editor(QMainWindow):
         self.animate_foil.toggled.connect(self.toggle_foil_animation)
         foil_row.addWidget(self.animate_foil)
         foil_row.addStretch()
-        center_box.addLayout(foil_row)
+        viewbox.addLayout(foil_row)
+        center_box.addWidget(viewbar)
         center_box.addWidget(self.canvas, 1)
         splitter.addWidget(center)
         splitter.setCollapsible(1, False)
@@ -258,7 +282,10 @@ class Editor(QMainWindow):
         right_box = QVBoxLayout(right)
         right_box.setContentsMargins(14, 18, 14, 14)
         right_box.setSpacing(5)
-        self.heading(right_box, "Properties")
+        inspector_title = QLabel("Inspector")
+        inspector_title.setObjectName("studioInspectorTitle")
+        right_box.addWidget(inspector_title)
+        self.heading(right_box, "Selected element")
         self.details = QLabel()
         self.details.setObjectName("selectionSummary")
         self.details.setWordWrap(True)
