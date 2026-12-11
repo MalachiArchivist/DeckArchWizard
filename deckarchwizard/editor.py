@@ -123,6 +123,7 @@ class Editor(QMainWindow):
         self.style_picker = QComboBox()
         self.style_picker.activated.connect(self.apply_style)
         left_box.addWidget(self.style_picker)
+        self.button(left_box, "Card Background…", self.edit_background)
         self.heading(left_box, "Elements & Fields")
         self.kind_picker = QComboBox()
         self.kind_picker.addItems(model.KINDS)
@@ -422,6 +423,37 @@ class Editor(QMainWindow):
         target = self.definition if self.template_mode else self.card
         preset = self.style_picker.itemData(index)
         self.change(lambda: target.update(preset=preset))
+
+    def background_layer(self):
+        return next((item for item in reversed(self.items)
+                     if item["kind"] == "Background" and item["visible"]), None)
+
+    def edit_background(self):
+        """Edit a surface background without unlocking its decorative layer."""
+        from PySide6.QtGui import QColor
+        existing = self.background_layer()
+        edit = form(self, "Card Background — " + self.side.title(), [
+            ("fill", "Base color (blank = style default)", existing["fill"] if existing else "", None),
+            ("gradient", "Gradient end (blank = solid)", existing["gradient"] if existing else "", None),
+        ])
+        if edit is None:
+            return
+        if any(edit[key] and not QColor(edit[key]).isValid() for key in ("fill", "gradient")):
+            self.error("Choose valid background colors or leave them blank.")
+            return
+        self.set_background(edit["fill"], edit["gradient"])
+
+    def set_background(self, fill, gradient=""):
+        from PySide6.QtGui import QColor
+        if any(value and not QColor(value).isValid() for value in (fill, gradient)):
+            raise ValueError("Invalid background color.")
+        existing = self.background_layer()
+        if existing is not None:
+            return self.change(lambda: self.replace(dict(existing, fill=fill, gradient=gradient)))
+        bounds = card_rect(self.data)
+        item = model.element("Background", 0, 0, bounds.width(), bounds.height(),
+                             fill=fill, gradient=gradient, locked=True, thickness=0, radius=0)
+        return self.change(lambda: self.set_items([item, *self.items]))
 
     def add_card(self):
         def create():
