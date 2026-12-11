@@ -22,6 +22,8 @@ def smoke_test(folder):
     if not preferences.write(QSettings(preferences_path, QSettings.Format.IniFormat)):
         raise RuntimeError("Could not save temporary app settings.")
     editor = Editor(QSettings(preferences_path, QSettings.Format.IniFormat))
+    if editor.windowIcon().isNull():
+        raise RuntimeError("Portable build is missing the application icon.")
     if editor.preferences != preferences or not editor.grid or not editor.snap:
         raise RuntimeError("Portable build did not restore the selected workspace settings.")
     editor.show()

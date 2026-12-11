@@ -116,6 +116,8 @@ def build():
     archives = [source_archive(name, checksum) for name, checksum in SOURCES.items()]
     subprocess.run([sys.executable, "-B", "-m", "PyInstaller", "--noconfirm", "--onedir",
                     "--windowed", "--noupx", "--name", BUNDLE.name, "--specpath", str(BUILD),
+                    "--icon", str(ROOT / "deckarchwizard" / "deck.ico"),
+                    "--add-data", f'{ROOT / "deckarchwizard" / "deck.ico"}:deckarchwizard',
                     "--workpath", str(BUILD / "pyinstaller"), "--distpath", str(DIST),
                     "--paths", str(ROOT), str(ROOT / "packaging" / "windows_entry.py")],
                    cwd=ROOT, check=True)

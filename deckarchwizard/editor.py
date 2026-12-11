@@ -25,6 +25,8 @@ PROJECT_FILTER = "DeckArchWizard Project (*.deckarch)"
 class Editor(QMainWindow):
     def __init__(self, settings=None):
         super().__init__()
+        from .branding import app_icon
+        self.setWindowIcon(app_icon())
         self.settings = settings
         self.preferences = Preferences.read(settings)
         self.appearance = APPEARANCES[self.preferences.theme]
@@ -1057,6 +1059,8 @@ class Editor(QMainWindow):
 def main():
     app = QApplication([])
     app.setApplicationName("DeckArchWizard")
+    from .branding import app_icon
+    app.setWindowIcon(app_icon())
     app.setStyle("Fusion")
     editor = Editor(user_settings())
     editor.show()
