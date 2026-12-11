@@ -33,8 +33,8 @@ class Canvas(QWidget):
         editor = self.editor
         with QPainter(self) as painter:
             stage = QRadialGradient(self.rect().center(), max(self.width(), self.height()) * 0.64)
-            stage.setColorAt(0, QColor("#302538"))
-            stage.setColorAt(1, QColor("#121017"))
+            stage.setColorAt(0, QColor(editor.appearance.stage_center))
+            stage.setColorAt(1, QColor(editor.appearance.stage_edge))
             painter.fillRect(self.rect(), stage)
             painter.setClipRect(self.rect())
             scale, origin = self.coordinates()
@@ -43,7 +43,7 @@ class Canvas(QWidget):
             for spread, opacity in ((10, 24), (7, 28), (4, 38), (2, 62)):
                 painter.fillRect(footprint.translated(0, 4).adjusted(-spread, -spread, spread, spread),
                                  QColor(0, 0, 0, opacity))
-            painter.setPen(QPen(QColor("#806745"), 1))
+            painter.setPen(QPen(QColor(editor.appearance.stage_trim), 1))
             painter.drawRect(footprint.adjusted(-1, -1, 1, 1))
             painter.translate(origin)
             painter.scale(scale, scale)

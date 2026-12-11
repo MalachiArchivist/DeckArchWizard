@@ -76,6 +76,40 @@ def form(parent, title, specifications):
     return None
 
 
+def preferences_dialog(parent, current):
+    """Return a new set of app preferences only when the user accepts."""
+    from .appearance import Preferences, THEME_CHOICES
+
+    dialog = QDialog(parent)
+    dialog.setWindowTitle("DeckArchWizard Settings")
+    layout = QVBoxLayout(dialog)
+    layout.addWidget(QLabel("Appearance and workspace defaults"))
+    hint = QLabel("Themes change the editor, not your cards or exports.")
+    hint.setWordWrap(True)
+    layout.addWidget(hint)
+    fields = QFormLayout()
+    theme = QComboBox()
+    theme.setAccessibleName("App theme")
+    for label, identifier in THEME_CHOICES.items():
+        theme.addItem(label, identifier)
+    theme.setCurrentIndex(theme.findData(current.theme))
+    fields.addRow("App theme", theme)
+    grid = QCheckBox("Show grid and safe zone by default")
+    grid.setChecked(current.grid)
+    fields.addRow(grid)
+    snap = QCheckBox("Snap to grid by default")
+    snap.setChecked(current.snap)
+    fields.addRow(snap)
+    layout.addLayout(fields)
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    layout.addWidget(buttons)
+    if dialog.exec() == QDialog.DialogCode.Accepted:
+        return Preferences(theme.currentData(), grid.isChecked(), snap.isChecked())
+    return None
+
+
 def image_choices(data):
     choices = {"No image": ""}
     choices.update((f'{asset["name"]} [{key[:8]}]', key) for key, asset in data["assets"].items())

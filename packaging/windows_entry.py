@@ -7,15 +7,23 @@ from deckarchwizard.editor import main
 
 def smoke_test(folder):
     from PIL import Image
+    from PySide6.QtCore import QSettings
     from PySide6.QtWidgets import QApplication
 
     from deckarchwizard import model
+    from deckarchwizard.appearance import Preferences
     from deckarchwizard.editor import Editor
     from deckarchwizard.printing import print_pdf
     from deckarchwizard.render import export_png, import_image
 
     app = QApplication([])
-    editor = Editor()
+    preferences_path = str(folder / "Preferences.ini")
+    preferences = Preferences("paper", True, True)
+    if not preferences.write(QSettings(preferences_path, QSettings.Format.IniFormat)):
+        raise RuntimeError("Could not save temporary app settings.")
+    editor = Editor(QSettings(preferences_path, QSettings.Format.IniFormat))
+    if editor.preferences != preferences or not editor.grid or not editor.snap:
+        raise RuntimeError("Portable build did not restore the selected workspace settings.")
     editor.show()
     app.processEvents()
 
@@ -55,6 +63,23 @@ def smoke_test(folder):
               finish="digital", bleed=True, marks=True)
     if not pdf.read_bytes().startswith(b"%PDF-"):
         raise RuntimeError("Print-ready PDF was not created.")
+    # Verify the packaged print module and shared print renderer without
+    # prompting on CI or submitting anything to a physical printer.
+    from PySide6.QtGui import QPageSize
+    from PySide6.QtPrintSupport import QPrinter
+    from deckarchwizard.printing import draw_sheets
+
+    virtual_print = folder / "print-device.pdf"
+    printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+    printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+    printer.setOutputFileName(str(virtual_print))
+    printer.setPageSize(QPageSize(QPageSize.PageSizeId.A4))
+    printer.setResolution(data["format"]["dpi"])
+    printer.setFullPage(True)
+    draw_sheets(printer, data, [card], sides="front", finish="digital",
+                bleed=True, marks=True, tilt=0)
+    if not virtual_print.read_bytes().startswith(b"%PDF-"):
+        raise RuntimeError("Packaged Qt print engine did not render the card sheet.")
     editor.close()
     (folder / "passed.txt").write_text("DeckArchWizard portable smoke test passed.\n", encoding="utf-8")
 

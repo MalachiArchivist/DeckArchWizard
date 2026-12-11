@@ -15,8 +15,9 @@ GET STARTED
 8. Save your deck as a .deckarch project. Use Export PNG for a shareable image.
 9. To add foil, select an unlocked layer and choose Foil Settings. Try the tilt
    slider or Animate. Export PNG can make a separate grayscale foil mask.
-10. Use Print Cards to save a card sheet as a PDF. Open the PDF and print at
-    Actual size (100%). For duplex sheets, select the matching flip edge.
+10. Use Print… to choose sheet settings, then a printer in the Windows dialog.
+    Use Save PDF… if you just want a file. When printing a PDF in a viewer,
+    choose Actual size (100%). For duplex sheets, use the matching flip edge.
 
 A .deckarch file contains the deck, templates, and imported artwork. To share an
 editable deck with a coworker, send the .deckarch file. PNG files are flattened.

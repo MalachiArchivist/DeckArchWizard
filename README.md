@@ -23,6 +23,14 @@ For a fresh Python 3.12 environment, install dependencies with `python -m pip in
 - Collection & Format controls shared physical size, bleed, safe zone, DPI, and collector code pattern. The pattern supports `{prefix}`, `{series}`, `{number:03d}`, `{revision}`, and `{variant}`. Card Details also supports explicit collector codes and separate external identifiers.
 - The default trimmed PNG is 750 × 1050 pixels at 300 DPI. Export supports either surface and optional bleed. Changing collection dimensions changes the trim area and keeps existing layers at their physical positions. Preview hides edit guides and unfilled field labels.
 
+## Settings
+
+Use **Settings…** in the top toolbar (Ctrl+,) to select Studio Gold, Midnight
+Blue, or Paper, and set the starting grid and snap options. These settings are
+saved for the Windows user, not in the portable app folder or the project.
+Themes affect the editor only: they don't recolor cards, PNGs, or print output.
+The controls above the canvas still change grid and snap for the current session.
+
 ## Project files
 
 The `.deckarch` extension identifies DeckArchWizard project files. A project is UTF-8 JSON with a format version and embedded PNG assets. The project file can be moved with its images intact. Saving uses a temporary sibling followed by atomic replacement. The loader does not execute serialized data or resolve asset paths.
@@ -34,7 +42,7 @@ The model separates physical format, collection, template, card content, and sty
 - Select an unlocked layer and open **Foil Settings**. Choose Holographic, Prismatic, Aurora, Metallic Gold, or Metallic Silver. Adjust intensity, reflectivity, direction, spectrum, and pattern. Spectrum applies to the rainbow profiles. Foil respects the layer's shapes, text, and image transparency.
 - Use **Foil tilt** or **Animate** on the canvas. PNG and PDF exports use the slider's position.
 - **Export PNG** offers Digital card, Base artwork, and Foil mask. Match the surface and bleed for each export. The grayscale mask uses white for foil, black for uncovered areas, and gray for partial coverage. Confirm physical foil file requirements with the printer.
-- **Print Cards** saves an actual-size PDF of the current card or collection on US Letter or A4. Choose front, back, or matched duplex pages, with optional bleed and crop marks. Set the PDF viewer to **Actual size (100%)** and use the matching duplex flip edge if printing back-to-back. Simulated foil prints as color with ordinary ink or toner.
+- **Print…** opens your computer’s print dialog after you choose the card sheet settings. Pick a printer and confirm there. **Save PDF…** creates an actual-size PDF instead, without requiring a printer. Both paths can lay out the current card or collection on US Letter or A4. Choose front, back, or matched duplex pages, with optional bleed and crop marks. Set the PDF viewer to **Actual size (100%)** and use the matching duplex flip edge if printing back-to-back. Simulated foil prints as color with ordinary ink or toner.
 
 ## Portable Windows release
 

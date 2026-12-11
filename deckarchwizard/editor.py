@@ -12,9 +12,10 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, 
     QToolBar, QToolButton, QVBoxLayout, QWidget, QMenu)
 
 from . import foil, model
+from .appearance import APPEARANCES, STYLE, Preferences, user_settings
 from .canvas import Canvas
-from .dialogs import external_ids, form, image_choices, typed_value, create_element_dialog
-from .printing import PAPER_SIZES, print_pdf
+from .dialogs import external_ids, form, image_choices, typed_value, create_element_dialog, preferences_dialog
+from .printing import PAPER_SIZES, print_pdf, print_with_dialog
 from .render import card_rect, export_png, import_image, transform, rect
 from .starters import starters
 
@@ -22,8 +23,12 @@ PROJECT_FILTER = "DeckArchWizard Project (*.deckarch)"
 
 
 class Editor(QMainWindow):
-    def __init__(self):
+    def __init__(self, settings=None):
         super().__init__()
+        self.settings = settings
+        self.preferences = Preferences.read(settings)
+        self.appearance = APPEARANCES[self.preferences.theme]
+        self.setStyleSheet(self.appearance.stylesheet)
         self.data = model.project(starters())
         self.saved = deepcopy(self.data)
         self.path = None
@@ -34,8 +39,8 @@ class Editor(QMainWindow):
         self.side = "front"
         self.template_mode = False
         self.preview = False
-        self.grid = False
-        self.snap = False
+        self.grid = self.preferences.grid
+        self.snap = self.preferences.snap
         self.resize(1290, 850)
         self.canvas = Canvas(self)
         self.foil_timer = QTimer(self, interval=40)
@@ -72,7 +77,7 @@ class Editor(QMainWindow):
             ("Save", "Ctrl+S", self.save), ("Save As", "Ctrl+Shift+S", self.save_as),
             ("Undo", "Ctrl+Z", self.undo), ("Redo", "Ctrl+Y", self.redo),
             ("Fit", "Ctrl+0", self.fit), ("Export PNG", "Ctrl+E", self.export),
-            ("Print Cards", "Ctrl+P", self.print_cards),
+            ("Print…", "Ctrl+P", self.print_native), ("Save PDF…", "Ctrl+Shift+P", self.print_cards),
         ):
             action = QAction(name, self)
             action.setShortcut(QKeySequence(key))
@@ -92,6 +97,11 @@ class Editor(QMainWindow):
             self.zoom_picker.addItem(label, scale)
         self.zoom_picker.currentIndexChanged.connect(self.zoom_changed)
         toolbar.addWidget(self.zoom_picker)
+        toolbar.addSeparator()
+        self.settings_action = QAction("Settings…", self)
+        self.settings_action.setShortcut(QKeySequence("Ctrl+,"))
+        self.settings_action.triggered.connect(self.edit_preferences)
+        toolbar.addAction(self.settings_action)
         for key, callback in (("Delete", self.remove), ("Ctrl+D", self.duplicate)):
             action = QAction(self)
             action.setShortcut(QKeySequence(key))
@@ -208,10 +218,13 @@ class Editor(QMainWindow):
         header_box.addLayout(face_row)
         center_box.addWidget(header)
         controls = QHBoxLayout()
+        self.workspace_checks = {}
         for label, key in (("Grid && safe zone", "grid"), ("Snap to grid", "snap"),
                            ("Preview", "preview")):
             check = QCheckBox(label)
+            check.setChecked(getattr(self, key))
             check.toggled.connect(lambda enabled, key=key: self.canvas_option(key, enabled))
+            self.workspace_checks[key] = check
             controls.addWidget(check)
         controls.addStretch()
         center_box.addLayout(controls)
@@ -384,6 +397,23 @@ class Editor(QMainWindow):
             f'{item["kind"]}\nX {item["x"]:.2f}   Y {item["y"]:.2f} mm\n'
             f'{item["w"]:.2f} × {item["h"]:.2f} mm   ·   {item["rotation"]:g}°'
             if item else "Select an element on the canvas or in Layers.")
+        self.canvas.update()
+
+    def edit_preferences(self):
+        updated = preferences_dialog(self, self.preferences)
+        if updated is None or updated == self.preferences:
+            return
+        if self.settings is not None and not updated.write(self.settings):
+            self.error("Could not save DeckArchWizard settings.")
+            return
+        previous = self.preferences
+        self.preferences = updated
+        if updated.theme != previous.theme:
+            self.appearance = APPEARANCES[updated.theme]
+            self.setStyleSheet(self.appearance.stylesheet)
+        for key in ("grid", "snap"):
+            if getattr(previous, key) != getattr(updated, key):
+                self.workspace_checks[key].setChecked(getattr(updated, key))
         self.canvas.update()
 
     def canvas_option(self, key, enabled):
@@ -980,8 +1010,8 @@ class Editor(QMainWindow):
             except (ValueError, OSError) as exc:
                 self.error(exc)
 
-    def print_cards(self):
-        options = form(self, "Print Cards to PDF", [
+    def print_options(self):
+        return form(self, "Card Sheet Settings", [
             ("scope", "Cards", "collection", {"Whole collection": "collection", "Selected card": "card"}),
             ("paper", "Paper", "US Letter", {name: name for name in PAPER_SIZES}),
             ("sides", "Surfaces", "front", {"Fronts only": "front", "Backs only": "back",
@@ -990,6 +1020,20 @@ class Editor(QMainWindow):
             ("bleed", "Include bleed", True, None),
             ("marks", "Draw crop marks", True, None),
         ])
+
+    def print_native(self):
+        options = self.print_options()
+        if options is None:
+            return
+        cards = self.data["cards"] if options.pop("scope") == "collection" else [self.card]
+        try:
+            if print_with_dialog(self, self.data, cards, **options, tilt=self.foil_tilt.value()):
+                self.statusBar().showMessage("Card sheets sent to the selected printer.", 7000)
+        except (ValueError, OSError) as exc:
+            self.error(exc)
+
+    def print_cards(self):
+        options = self.print_options()
         if options is None:
             return
         cards = self.data["cards"] if options.pop("scope") == "collection" else [self.card]
@@ -1010,71 +1054,10 @@ class Editor(QMainWindow):
             event.ignore()
 
 
-STYLE = """
-QWidget { background: #18171d; color: #f0eaf1; font-family: 'Segoe UI'; font-size: 13px; }
-QWidget#studioWorkspace { background: #100f15; }
-QWidget#collectionContent, QWidget#inspectorPanel, QScrollArea#collectionPanel {
-    background: #1d1b24;
-}
-QLabel, QCheckBox { background: transparent; }
-QCheckBox { spacing: 6px; }
-QCheckBox::indicator {
-    width: 12px; height: 12px; border-radius: 3px;
-    background: #17151d; border: 1px solid #877895;
-}
-QCheckBox::indicator:checked { background: #e1bb7c; border: 1px solid #f1d2a0; }
-QCheckBox::indicator:hover, QCheckBox:focus::indicator { border-color: #ffdd9c; }
-QCheckBox::indicator:disabled { background: #27232e; border-color: #544a60; }
-QScrollBar:vertical { background: #19171f; width: 10px; margin: 0; }
-QScrollBar::handle:vertical { background: #655472; min-height: 24px; border-radius: 4px; }
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: none; }
-QLabel#studioBrand { color: #f4ede2; font-size: 22px; font-weight: 700; padding-top: 3px; }
-QLabel#studioEdition { color: #d8b67c; font-size: 11px; font-weight: 700; padding-bottom: 8px; }
-QLabel[section="true"] { color: #c9bed4; font-weight: 700; padding-top: 7px; }
-QWidget#studioHeader { background: #211d29; border: 1px solid #453852; border-radius: 9px; }
-QLabel#studioCardTitle { color: #f4edf5; font-size: 15px; font-weight: 700; }
-QLabel#studioMode { color: #d8b67c; font-size: 11px; font-weight: 700; }
-QLabel#selectionSummary { background: #17151d; border: 1px solid #40374a; border-radius: 6px; padding: 8px; }
-QToolBar#projectToolbar { background: #19171f; border-bottom: 1px solid #3c3446;
-    spacing: 6px; padding: 7px 10px; }
-QToolButton, QPushButton, QComboBox, QLineEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox {
-    background: #292530; border: 1px solid #51475a; border-radius: 5px; padding: 5px 8px;
-}
-QPushButton:hover, QToolButton:hover { background: #3b3045; border-color: #a08ab3; }
-QPushButton:focus, QToolButton:focus, QLineEdit:focus, QComboBox:focus {
-    border-color: #ebc788;
-}
-QPushButton:disabled, QToolButton:disabled, QComboBox:disabled { color: #9e94aa; }
-QToolButton#studioExport {
-    color: #1b1420; background: #e1bb7c; border: 1px solid #f1d2a0;
-    padding: 6px 10px; font-weight: 700;
-}
-QToolButton#studioExport:hover, QToolButton#studioExport:focus {
-    background: #f2d6a7; border-color: #fff1d5;
-}
-QTabBar#cardFaces::tab {
-    background: #24202e; color: #d4c8de; border: 1px solid #544861;
-    border-radius: 5px; padding: 5px 9px; margin-right: 3px;
-}
-QTabBar#cardFaces::tab:selected {
-    color: #f8e4ba; background: #3c2e45; border-color: #c7a674; font-weight: 700;
-}
-QTabBar#cardFaces::tab:hover { background: #46364e; }
-QTabBar#cardFaces:focus::tab:selected { border-color: #ffdd9c; }
-QListWidget { background: #15131b; border: 1px solid #453a50; border-radius: 6px; }
-QListWidget::item { padding: 6px; }
-QListWidget::item:selected { background: #49365a; color: #fff1df; }
-QSplitter::handle { background: #3d3348; width: 2px; }
-QStatusBar { background: #17151c; color: #c5bacd; }
-"""
-
-
 def main():
     app = QApplication([])
     app.setApplicationName("DeckArchWizard")
     app.setStyle("Fusion")
-    app.setStyleSheet(STYLE)
-    editor = Editor()
+    editor = Editor(user_settings())
     editor.show()
     return app.exec()
