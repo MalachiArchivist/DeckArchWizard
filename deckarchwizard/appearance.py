@@ -142,6 +142,45 @@ QPushButton#studioPrimary { background: $accent; color: $accent_ink; font-weight
 QPushButton#studioPrimary:hover, QPushButton#studioPrimary:focus { background: $accent_hover; border-color: $accent_focus; }
 QPushButton#studioPrimary:disabled { background: $disabled_surface; color: $disabled_text; border-color: $disabled_border; }
 
+
+/* Tactile studio controls: preserve existing palette and keyboard states. */
+QPushButton, QToolButton,
+QWidget#collectionContent QPushButton, QWidget#inspectorPanel QPushButton,
+QToolBar#projectToolbar QToolButton {
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 $hover,stop:1 $control);
+    border: 1px solid $control_border; border-bottom: 2px solid $hover_border;
+    border-radius: 10px; padding: 6px 9px;
+}
+QPushButton:hover, QToolButton:hover,
+QWidget#collectionContent QPushButton:hover, QWidget#inspectorPanel QPushButton:hover,
+QToolBar#projectToolbar QToolButton:hover {
+    background: $hover; border-color: $hover_border;
+}
+QPushButton:pressed, QToolButton:pressed,
+QWidget#collectionContent QPushButton:pressed, QWidget#inspectorPanel QPushButton:pressed,
+QToolBar#projectToolbar QToolButton:pressed {
+    background: $inset; border: 1px solid $hover_border; border-top: 2px solid $hover_border;
+}
+QPushButton:focus, QToolButton:focus,
+QWidget#collectionContent QPushButton:focus, QWidget#inspectorPanel QPushButton:focus,
+QToolBar#projectToolbar QToolButton:focus { border-color: $focus; }
+QPushButton:disabled, QToolButton:disabled,
+QWidget#collectionContent QPushButton:disabled, QWidget#inspectorPanel QPushButton:disabled,
+QToolBar#projectToolbar QToolButton:disabled {
+    background: $disabled_surface; border: 1px solid $disabled_border; color: $disabled_text;
+}
+QPushButton#studioPrimary, QToolButton#studioExport {
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 $accent_hover,stop:1 $accent);
+    color: $accent_ink; border: 1px solid $accent_edge; border-bottom: 2px solid $hover_border;
+    border-radius: 10px; font-weight: 700;
+}
+QPushButton#studioPrimary:hover, QToolButton#studioExport:hover { background: $accent_hover; border-color: $accent_focus; }
+QPushButton#studioPrimary:pressed, QToolButton#studioExport:pressed { background: $accent; border-top: 2px solid $hover_border; }
+QPushButton#studioPrimary:focus, QToolButton#studioExport:focus { border-color: $accent_focus; }
+QPushButton#studioPrimary:disabled, QToolButton#studioExport:disabled { background: $disabled_surface; color: $disabled_text; border: 1px solid $disabled_border; }
+QTabBar#cardFaces::tab { border-radius: 9px; }
+QComboBox, QLineEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox { border-radius: 7px; }
+
 """)
 
 
